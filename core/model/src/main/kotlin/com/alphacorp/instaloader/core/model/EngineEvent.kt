@@ -58,7 +58,7 @@ sealed interface EngineEvent {
     @Serializable
     @SerialName("started")
     data class Started(
-        val type: TargetType,
+        @SerialName("target_type") val targetType: TargetType,
         val owner: String? = null,
         val title: String? = null,
         val total: Int? = null,
