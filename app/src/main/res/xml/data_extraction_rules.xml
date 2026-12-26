@@ -1,19 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Login data and settings stores are tied to this install and must not leave the device. -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="sessions/" />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="engines/" />
+        <exclude domain="sharedpref" path="instaloader_session.xml" />
+        <exclude domain="sharedpref" path="__androidx_security_crypto_encrypted_prefs__.xml" />
+        <exclude domain="database" path="." />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="sessions/" />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="engines/" />
+        <exclude domain="sharedpref" path="instaloader_session.xml" />
+        <exclude domain="sharedpref" path="__androidx_security_crypto_encrypted_prefs__.xml" />
+        <exclude domain="database" path="." />
     </device-transfer>
-    -->
 </data-extraction-rules>

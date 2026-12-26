@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.alphacorp.instaloader.MainActivity
 import com.alphacorp.instaloader.R
 import com.alphacorp.instaloader.data.model.DownloadProgress
@@ -202,7 +203,7 @@ class DownloadForegroundService : Service() {
                 action = ACTION_START
                 putExtra(EXTRA_INPUT, input)
             }
-            context.startForegroundService(intent)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun cancel(context: Context) {

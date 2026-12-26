@@ -83,6 +83,7 @@ chaquopy {
 }
 
 dependencies {
+    implementation(project(":core:model"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
@@ -108,4 +109,18 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// Runs the Python unit tests with the host interpreter as part of `check`.
+val pythonUnitTest = tasks.register<Exec>("pythonUnitTest") {
+    group = "verification"
+    description = "Runs unittest over src/test/python."
+    val python = buildPythonPath ?: "python3"
+    commandLine(python, "-m", "unittest", "discover", "-s", "src/test/python", "-p", "test_*.py")
+    inputs.dir("src/main/python")
+    inputs.dir("src/test/python")
+}
+
+tasks.named("check") {
+    dependsOn(pythonUnitTest)
 }
