@@ -1,0 +1,14 @@
+plugins {
+    id("instaloader.android.library")
+    id("instaloader.hilt")
+}
+
+dependencies {
+    implementation(project(":core:model"))
+    implementation(project(":core:common"))
+    implementation(project(":core:data"))
+    implementation(project(":core:storage"))
+    implementation(project(":engine:api"))
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.service)
+}
