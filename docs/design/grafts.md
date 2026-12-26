@@ -1,0 +1,39 @@
+# Ideas grafted from runner-up specs
+
+- From content-first and trust-clarity: replace the Details sheet with a pushed Download details screen (detail pane on wide screens) that has a file grid built from saved files, 'Open folder' and 'Download again' buttons, a per-item 'Problems' list and a collapsed 'Technical details' with Copy. Make every Downloads row tap open it; keep 'Open folder' in the row menu. This fixes task-first's inconsistent row tap and its reliance on OEM file managers. Needs saved_items.path and mediaType in Room; no resolve() call.
+- From trust-clarity: engine update end state 'Installed. Restart app to use.' with 'Restart now', disabled while a download runs ('Finish or cancel the current download first.'). Use this unless the P2 work proves an overlay can load without restarting Python.
+- From trust-clarity: when Settings > Download engine is opened from Home's 'Change engine', show a one-line note ('Choose an engine that works with your link, then go back.') and trailing labels 'Works with this link' / 'Can't download {type}' on each engine row.
+- From content-first: on a target already in history, one supporting line 'Downloaded 12 Dec. Only new files will be saved.'; add finished status 'Nothing new to download'.
+- From content-first: details-lookup failure state for the target row: 'Preview unavailable. You can still download.' (neutral colour, button stays enabled).
+- From content-first: thumbnail shape encodes type (circle for profile, rounded square for post/reel/story/highlight, tonal circle with tag icon for hashtag).
+- From content-first: one non-interactive bodyMedium line under the target row, 'Saves to Downloads/InstaLoaderApp/natgeo'. Do not adopt trust-clarity's pinned plan line or its sheet.
+- From trust-clarity: extend ErrorText into one JobStatusText function for all status sentences, shared by rows, Now card and notifications.
+- From trust-clarity: WebView login blocks and explains when the host is not instagram.com or facebook.com ('This page isn't Instagram, so it was blocked.' + 'Back to sign-in'); add the checkpoint state ('Instagram wants you to confirm this account.'); log-out dialog adds that it does not log you out of Instagram elsewhere. Keep task-first's word 'Log in' everywhere.
+- From trust-clarity: missing states: no file manager ('Files are in Downloads/InstaLoaderApp/natgeo.' + 'Copy path'), folder deleted ('That folder no longer exists.' + 'Download again'), Android 9 and below storage permission with a one-step explanation, one-time dismissible line in Queue when notifications are off.
+- From both: show the 'not recognised' field error only after a 600ms typing pause or IME Go, never while typing.
+- From content-first: notifications use VISIBILITY_PRIVATE with a public version 'Download finished'; pick medium/high contrast scheme from the system setting on API 34+; per-tab back stacks with reselect popping to root; focus returns to the row that opened a sheet or dialog.
+- From trust-clarity: settings rows the selected engine ignores stay visible and disabled with 'Not available with {engine}' (task-first already does this for Files to save; apply it to Advanced too). TalkBack progress announcements throttled to state changes and at most one per 10 seconds.
+- From content-first: carry its 'data the plan does not yet name' list into the build notes: storage-full and folder-access error codes from :core:storage, history fields thumbPath, fileCount, totalBytes, failedCount, errorCode.
+- Tighten the winner: state that an expired login only changes the button to 'Log in again' when the target needs login; replace 'Wait a while' with 'Try again in a few minutes.' (no countdown); keep motionScheme tokens as the single motion source and drop the 400ms tween.
+- From trust-clarity: engine update end state 'Installed. Restart app to use.' with 'Restart now' (disabled while a download runs). Replace task-first's 'Used from the next download' unless the Python runtime can reload an overlay without restart.
+- From trust-clarity: on Settings > Download engine opened from Home's 'Change engine', show trailing 'Works with this link' / 'Can't download {type}' on each engine row, plus content-first's one-line note 'Choose an engine that can download profiles.'
+- From content-first: add a file grid to Details (LazyVerticalGrid of saved files, tap opens the file with ACTION_VIEW). Keep 'Open folder' as a button. Make every History row tap open Details so row tap is consistent; this removes dependence on OEM file managers.
+- From trust-clarity: 'Open folder' failure handling. Folder deleted: Snackbar 'That folder no longer exists.' + 'Download again'. No file manager: show the path with 'Copy path'.
+- From content-first: MediaThumb shape rule. Circle for profiles, rounded square for posts and reels, tonal circle with tag icon for hashtags.
+- From trust-clarity: extend ErrorText.forError into one shared status function (JobStatusText) for rows and notifications. Use it to fix the 'Interrupted' versus 'Download paused' drift: pick one word.
+- From trust-clarity and content-first: missing result states. 'Nothing new. All {n} files were already saved.' and sub-state 'Moving files to your Downloads folder...'.
+- From content-first: on a target already in history, one line 'Downloaded 12 Dec. Only new files will be saved.'
+- From content-first: 'Preview unavailable. You can still download.' as the target row's failed-lookup state.
+- From trust-clarity: web login guard. If the host leaves instagram.com or facebook.com, block and show 'This page isn't Instagram, so it was blocked.' + 'Back to sign-in'. Add the checkpoint state 'Instagram wants you to confirm this account.'
+- From trust-clarity: add a third notice row on Login: 'You type your password on Instagram's own page. This app does not read or store it.' Log-out dialog adds 'It does not sign you out of Instagram elsewhere.'
+- From trust-clarity: Android 9 and below storage permission state with a one-step explanation before the system dialog (minSdk 24 needs it).
+- From trust-clarity: low storage warning on Save location under 500 MB ('Low storage. Large downloads may fail.').
+- From trust-clarity: do not post the completion notification while the app is in the foreground on Home or Downloads.
+- From content-first: notifications use VISIBILITY_PRIVATE with a public version 'Download finished' (no account names); delete the old 'Downloads' channel on upgrade; add About row 'Notifications' that opens system settings.
+- From content-first: honour system contrast on API 34+; wrap usernames and URLs as LTR runs; return focus to the row that opened a dialog or sheet; per-tab back stack with re-tap popping to root.
+- From content-first: file name presets as radios ('Date and time', 'Account and date') so most users never see a template; raw templates stay under Advanced.
+- From content-first: raise the plan gaps before P3. Thumbnail path, file count, bytes, failed count and error code in Room; 'storage full' and 'folder unavailable' codes outside EngineError; best-effort resolve call.
+- From trust-clarity: at large font scale, unpin the Home button and let it scroll when the pinned area would exceed 40% of screen height. Resolves task-first's scroll contradiction.
+- From trust-clarity: helper under 'Everything' in the choices sheet: 'Large profiles can take hours and may trigger Instagram's limits.'
+- From content-first: About footer 'Not affiliated with Instagram or Meta.'
+- Fix in winner, no donor: replace 'Waiting · next' with 'Up next', and rate-limit copy with 'Try again in a few minutes' (no countdown, no invented number).

@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "InstaLoader"
-include ':app'
+include(":app")
