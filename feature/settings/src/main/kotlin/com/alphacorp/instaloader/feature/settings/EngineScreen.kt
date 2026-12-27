@@ -188,6 +188,7 @@ private fun EngineMessage.text(context: Context): String = when (this) {
     EngineMessage.UpToDate -> context.getString(R.string.set_msg_up_to_date)
     is EngineMessage.UpdatesFound -> context.resources.getQuantityString(R.plurals.set_msg_updates, count, count)
     EngineMessage.WasReset -> context.getString(R.string.set_msg_reset)
+    EngineMessage.WasResetNow -> context.getString(R.string.set_msg_reset_now)
     is EngineMessage.Result -> when (val r = result) {
         is UpdateResult.Installed -> context.getString(R.string.set_msg_installed, r.version)
         UpdateResult.Offline -> context.getString(R.string.set_msg_offline)

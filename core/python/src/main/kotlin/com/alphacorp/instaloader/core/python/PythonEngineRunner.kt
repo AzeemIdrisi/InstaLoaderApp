@@ -26,7 +26,7 @@ interface PythonEngineRunner {
     /** Checks a post or story filter expression; returns an error message or null when valid. */
     suspend fun validateFilter(expression: String, story: Boolean): String?
 
-    /** Asks Instagram who the session belongs to; null when it is not accepted. */
+    /** Asks Instagram who the session belongs to. */
     suspend fun whoAmI(session: Session): SessionCheck
 }
 
@@ -47,7 +47,16 @@ data class EngineUpdateState(
     val restartPending: Boolean = false,
     /** The newest release needs a newer app (Python version or dependencies). */
     val needsNewerApp: Boolean = false,
+    /** An update is being downloaded and installed right now. */
+    val updating: Boolean = false,
 )
+
+sealed interface CheckResult {
+    /** PyPI answered; [updates] engines can be updated. */
+    data class Checked(val updates: Int) : CheckResult
+    data object Offline : CheckResult
+    data object PyPiUnreachable : CheckResult
+}
 
 sealed interface UpdateResult {
     data class Installed(val version: String) : UpdateResult
@@ -62,8 +71,9 @@ interface EngineUpdater {
     val states: Flow<List<EngineUpdateState>>
 
     /** Queries PyPI for all engines and refreshes [states]. */
-    suspend fun check(): UpdateResult?
+    suspend fun check(): CheckResult
 
+    /** Goes on when the caller is cancelled, so leaving a screen does not stop it. */
     suspend fun update(engine: EngineId): UpdateResult
 
     /** Deletes every downloaded engine so the built-in versions are used after a restart. */

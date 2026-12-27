@@ -121,7 +121,7 @@ internal object PyPiIndex {
      */
     suspend fun select(
         index: ProjectIndex,
-        bundled: Set<String> = Requirements.BUNDLED,
+        bundled: Map<String, String> = Requirements.BUNDLED,
         environment: MarkerEnvironment = MarkerEnvironment.Bundled,
         requiresDistOf: suspend (versionText: String) -> List<String>,
     ): ReleaseSelection {

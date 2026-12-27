@@ -65,20 +65,8 @@ class EngineOverlayStore(val enginesDir: File) {
             if (!engineDir.isDirectory && !engineDir.mkdirs()) throw IOException("Cannot create ${engineDir.path}")
             val staging = File(engineDir, TEMP_PREFIX + version)
             val target = File(engineDir, version)
-            try {
-                staging.deleteRecursively()
-                WheelExtractor.extract(wheel, staging)
-                if (!File(staging, "$wireName/__init__.py").isFile) {
-                    throw IOException("The wheel does not contain the $wireName package")
-                }
-                val manifest = OverlayManifest(wireName, version, wheel.name, sha256, now)
-                writeSynced(File(staging, MANIFEST_FILE), json.encodeToString(manifest))
-                if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot replace ${target.path}")
-                if (!staging.renameTo(target)) throw IOException("Cannot move the unpacked engine into place")
-            } catch (error: Throwable) {
-                staging.deleteRecursively()
-                throw error
-            }
+            // A version unpacked before may be in use by the running Python: only switch to it.
+            if (!isUsable(target, wireName)) unpack(wheel, staging, target, OverlayManifest(wireName, version, wheel.name, sha256, now))
             // The pointer is switched last and in one step, so a crash leaves the old version active.
             val pending = File(engineDir, "$POINTER_FILE$TEMP_SUFFIX")
             writeSynced(pending, version)
@@ -89,6 +77,22 @@ class EngineOverlayStore(val enginesDir: File) {
             File(engineDir, BAD_MARKER).delete()
         }
         changed()
+    }
+
+    private fun unpack(wheel: File, staging: File, target: File, manifest: OverlayManifest) {
+        try {
+            staging.deleteRecursively()
+            WheelExtractor.extract(wheel, staging)
+            if (!File(staging, "${manifest.engine}/__init__.py").isFile) {
+                throw IOException("The wheel does not contain the ${manifest.engine} package")
+            }
+            writeSynced(File(staging, MANIFEST_FILE), json.encodeToString(manifest))
+            if (target.exists() && !target.deleteRecursively()) throw IOException("Cannot replace ${target.path}")
+            if (!staging.renameTo(target)) throw IOException("Cannot move the unpacked engine into place")
+        } catch (error: Throwable) {
+            staging.deleteRecursively()
+            throw error
+        }
     }
 
     /** Tells observers that the files changed; called directly when `overlay_loader.py` changed them. */

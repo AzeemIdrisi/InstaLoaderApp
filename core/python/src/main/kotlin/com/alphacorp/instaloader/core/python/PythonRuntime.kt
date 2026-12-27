@@ -64,6 +64,14 @@ class PythonRuntime @Inject constructor(
     fun isOverlay(engine: EngineId): Boolean =
         modules().overlayLoader.callAttr("is_overlay", engine.wireName).toBoolean()
 
+    /** Notices when Python itself stopped using a downloaded engine because it did not work. */
+    fun syncOverlays() {
+        val dropped = overlaysInUse.filter { store.badVersion(it) != null && store.activeVersion(it) == null }
+        if (dropped.isEmpty()) return
+        overlaysInUse = overlaysInUse - dropped.toSet()
+        store.changed()
+    }
+
     /** Wraps [sink] in a Python function taking one string. */
     fun callable(sink: EventSink): PyObject = modules().overlayLoader.callAttr("callable_sink", sink)
 

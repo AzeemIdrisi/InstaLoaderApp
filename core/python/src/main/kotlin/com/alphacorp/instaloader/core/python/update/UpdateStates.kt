@@ -61,12 +61,16 @@ internal data class EngineFacts(
     val bad: String?,
     /** An update was installed since the app started. */
     val updatedInProcess: Boolean,
+    val updating: Boolean = false,
 ) {
     private val installed: EngineVersion? =
         running ?: record.installed?.let { EngineVersion(it, record.installedBuiltIn) }
 
-    /** Version in use after a restart, as far as known. */
-    val effective: String? get() = active ?: installed?.version
+    /**
+     * Version in use after a restart, or null when unknown. After a reset the running version is
+     * still the downloaded one, which says nothing about the built-in one that comes next.
+     */
+    val effective: String? get() = active ?: installed?.takeUnless { running?.builtIn == false }?.version
 
     fun state(): EngineUpdateState {
         val newestIsUsable = record.best != null &&
@@ -80,6 +84,7 @@ internal data class EngineFacts(
             },
             restartPending = restartPending(),
             needsNewerApp = record.newest != null && !newestIsUsable && isNewer(record.newest, effective),
+            updating = updating,
         )
     }
 

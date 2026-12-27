@@ -47,9 +47,9 @@
     <string name="set_update_to">Update to %1$s</string>
     <string name="set_updating">Updating…</string>
     <string name="set_needs_newer_app">The latest version needs a newer version of the app.</string>
-    <string name="set_restart_title">Installed</string>
-    <string name="set_restart_body">Restart the app to use it.</string>
-    <string name="set_restart_busy">Finish or cancel the current download, then restart the app to use it.</string>
+    <string name="set_restart_title">Restart needed</string>
+    <string name="set_restart_body">Restart the app to switch engine versions.</string>
+    <string name="set_restart_busy">Finish or cancel the current download, then restart the app to switch engine versions.</string>
     <string name="set_restart_now">Restart now</string>
     <string name="set_check_updates">Check for updates</string>
     <string name="set_check_updates_value">Newer engines often fix failing downloads.</string>
@@ -67,6 +67,7 @@
     </plurals>
     <string name="set_msg_installed">Version %1$s installed.</string>
     <string name="set_msg_reset">Engines reset. Restart the app to finish.</string>
+    <string name="set_msg_reset_now">Engines reset.</string>
     <string name="set_msg_offline">You\'re offline. Connect to check for updates.</string>
     <string name="set_msg_unreachable">Couldn\'t reach pypi.org. Try again.</string>
     <string name="set_msg_hash">The download didn\'t pass the safety check, so it wasn\'t installed.</string>

@@ -33,6 +33,14 @@ class RequirementsTest {
     }
 
     @Test
+    fun `a bundled package in the wrong version is missing`() {
+        assertEquals(
+            listOf("requests", "idna"),
+            Requirements.missing(listOf("requests>=3", "idna (<3)", "urllib3>=1.26,<3", "certifi")),
+        )
+    }
+
+    @Test
     fun `markers for other environments are ignored`() {
         assertEquals(
             emptyList<String>(),

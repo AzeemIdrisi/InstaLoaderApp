@@ -31,6 +31,13 @@ chaquopy {
             install("instaloader==4.16.1")
             install("gallery-dl==1.32.23")
             install("yt-dlp==2026.12.12")
+            // Their dependencies, pinned because engine updates are checked against these versions
+            // (Requirements.BUNDLED).
+            install("requests==2.34.2")
+            install("urllib3==2.8.1")
+            install("certifi==2026.11.20")
+            install("idna==3.22")
+            install("charset-normalizer==3.5.3")
         }
     }
 }

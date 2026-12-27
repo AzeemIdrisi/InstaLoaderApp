@@ -11,6 +11,7 @@ import com.alphacorp.instaloader.core.model.DownloadOptions
 import com.alphacorp.instaloader.core.model.EngineCapabilities
 import com.alphacorp.instaloader.core.model.EngineId
 import com.alphacorp.instaloader.core.model.LoginState
+import com.alphacorp.instaloader.core.python.CheckResult
 import com.alphacorp.instaloader.core.python.EngineUpdateState
 import com.alphacorp.instaloader.core.python.EngineUpdater
 import com.alphacorp.instaloader.core.python.PythonEngineRunner
@@ -156,6 +157,7 @@ sealed interface EngineMessage {
     data class UpdatesFound(val count: Int) : EngineMessage
     data class Result(val result: UpdateResult) : EngineMessage
     data object WasReset : EngineMessage
+    data object WasResetNow : EngineMessage
 }
 
 @HiltViewModel
@@ -167,24 +169,24 @@ class EngineViewModel @Inject constructor(
     sessions: SessionRepository,
 ) : ViewModel() {
 
-    private val busy = MutableStateFlow<Pair<EngineId?, Boolean>>(null to false)
+    private val checking = MutableStateFlow(false)
     private val _message = MutableStateFlow<EngineMessage?>(null)
     val message: StateFlow<EngineMessage?> = _message.asStateFlow()
 
     val state: StateFlow<EngineUiState> = combine(
         repository.settings,
         updater.states.catch { emit(emptyList()) },
-        busy,
+        checking,
         jobs.queue,
         sessions.loginState,
-    ) { settings, updates, (updating, checking), queue, login ->
+    ) { settings, updates, isChecking, queue, login ->
         EngineUiState(
             selected = settings.engine,
             engines = registry.all.map { engine ->
                 EngineRowState(engine.id, engine.capabilities, updates.firstOrNull { it.engine == engine.id })
             },
-            updating = updating,
-            checking = checking,
+            updating = updates.firstOrNull { it.updating }?.engine,
+            checking = isChecking,
             queueBusy = queue.any { it.status.isActive },
             loggedIn = login is LoginState.LoggedIn,
         )
@@ -199,40 +201,38 @@ class EngineViewModel @Inject constructor(
         viewModelScope.launch { repository.update { it.copy(engine = engine) } }
     }
 
-    fun check() = exclusive(null, checking = true) {
-        val problem = updater.check()
-        if (problem != null) {
-            EngineMessage.Result(problem)
-        } else {
-            val found = state.value.engines.count { it.update?.available != null }
-            if (found > 0) EngineMessage.UpdatesFound(found) else EngineMessage.UpToDate
-        }
-    }
-
-    fun update(engine: EngineId) = exclusive(engine, checking = false) { EngineMessage.Result(updater.update(engine)) }
-
-    fun reset() = exclusive(null, checking = false) {
-        updater.resetToBuiltIn()
-        EngineMessage.WasReset
-    }
-
-    fun messageShown() {
-        _message.value = null
-    }
-
-    private fun exclusive(engine: EngineId?, checking: Boolean, block: suspend () -> EngineMessage) {
-        if (busy.value != IDLE) return
-        busy.value = engine to checking
+    fun check() {
+        if (checking.value || state.value.updating != null) return
+        checking.value = true
         viewModelScope.launch {
             try {
-                _message.value = block()
+                _message.value = when (val result = updater.check()) {
+                    is CheckResult.Checked ->
+                        if (result.updates > 0) EngineMessage.UpdatesFound(result.updates) else EngineMessage.UpToDate
+                    CheckResult.Offline -> EngineMessage.Result(UpdateResult.Offline)
+                    CheckResult.PyPiUnreachable -> EngineMessage.Result(UpdateResult.PyPiUnreachable)
+                }
             } finally {
-                busy.value = IDLE
+                checking.value = false
             }
         }
     }
 
-    private companion object {
-        val IDLE: Pair<EngineId?, Boolean> = null to false
+    fun update(engine: EngineId) {
+        if (checking.value || state.value.updating != null) return
+        viewModelScope.launch { _message.value = EngineMessage.Result(updater.update(engine)) }
+    }
+
+    fun reset() {
+        viewModelScope.launch {
+            // A version that was installed but never started is simply gone; no restart is needed.
+            val inUse = state.value.engines.any { it.update?.installed?.builtIn == false }
+            updater.resetToBuiltIn()
+            _message.value = if (inUse) EngineMessage.WasReset else EngineMessage.WasResetNow
+        }
+    }
+
+    fun messageShown() {
+        _message.value = null
     }
 }

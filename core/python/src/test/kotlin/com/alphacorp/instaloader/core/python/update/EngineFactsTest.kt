@@ -46,6 +46,16 @@ class EngineFactsTest {
     }
 
     @Test
+    fun `after a reset the same version can be installed again`() {
+        val facts = EngineFacts(
+            EngineId.YT_DLP, CheckRecord("1.1", "1.1", "1.1", false),
+            running = EngineVersion("1.1", builtIn = false), active = null, bad = null, updatedInProcess = false,
+        )
+        assertNull(facts.effective)
+        assertEquals("1.1", facts.state().available)
+    }
+
+    @Test
     fun `a version that failed is not offered again`() {
         assertNull(state(best = "1.1", bad = "1.1").available)
         assertEquals("1.2", state(best = "1.2", bad = "1.1").available)

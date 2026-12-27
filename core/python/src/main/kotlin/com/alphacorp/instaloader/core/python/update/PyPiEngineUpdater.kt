@@ -8,6 +8,7 @@ import com.alphacorp.instaloader.core.common.IoDispatcher
 import com.alphacorp.instaloader.core.model.EngineId
 import com.alphacorp.instaloader.core.model.EngineVersion
 import com.alphacorp.instaloader.core.python.EngineUpdateState
+import com.alphacorp.instaloader.core.python.CheckResult
 import com.alphacorp.instaloader.core.python.EngineUpdater
 import com.alphacorp.instaloader.core.python.PythonEngineRunner
 import com.alphacorp.instaloader.core.python.PythonRuntime
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +56,7 @@ internal class PyPiEngineUpdater @Inject constructor(
     private val records = MutableStateFlow<Map<String, CheckRecord>?>(null)
     private val running = MutableStateFlow<Map<EngineId, EngineVersion>>(emptyMap())
     private val updatedInProcess = MutableStateFlow<Set<EngineId>>(emptySet())
+    private val updating = MutableStateFlow<EngineId?>(null)
 
     /** One check, update or reset at a time. */
     private val operation = Mutex()
@@ -61,7 +64,7 @@ internal class PyPiEngineUpdater @Inject constructor(
     private val versionLock = Mutex()
 
     override val states: Flow<List<EngineUpdateState>> =
-        combine(records, running, updatedInProcess, store.revision) { _, _, _, _ ->
+        combine(records, running, updatedInProcess, store.revision, updating) { _, _, _, _, _ ->
             EngineId.entries.map { facts(it).state() }
         }
             .onStart {
@@ -72,30 +75,38 @@ internal class PyPiEngineUpdater @Inject constructor(
             .distinctUntilChanged()
             .flowOn(io)
 
-    override suspend fun check(): UpdateResult? = withContext(io) {
+    override suspend fun check(): CheckResult = withContext(io) {
         operation.withLock {
-            if (!network.isOnline()) return@withLock UpdateResult.Offline
+            if (!network.isOnline()) return@withLock CheckResult.Offline
             loadRecords()
             refreshVersions()
-            var problem: UpdateResult? = null
+            var unanswered = false
             for (engine in EngineId.entries) {
                 try {
                     lookUp(engine)
                 } catch (error: PyPiException) {
                     Log.w(TAG, "Could not check ${engine.pypiName}", error)
-                    problem = unreachable()
+                    unanswered = true
                 }
             }
-            problem
+            when {
+                !unanswered -> CheckResult.Checked(EngineId.entries.count { facts(it).state().available != null })
+                network.isOnline() -> CheckResult.PyPiUnreachable
+                else -> CheckResult.Offline
+            }
         }
     }
 
-    override suspend fun update(engine: EngineId): UpdateResult = withContext(io) {
+    // In the app's scope: half an update is of no use to anyone.
+    override suspend fun update(engine: EngineId): UpdateResult = appScope.async(io) { installUpdate(engine) }.await()
+
+    private suspend fun installUpdate(engine: EngineId): UpdateResult =
         operation.withLock {
             if (!network.isOnline()) return@withLock UpdateResult.Offline
-            loadRecords()
-            refreshVersions()
+            updating.value = engine
             try {
+                loadRecords()
+                refreshVersions()
                 install(engine)
             } catch (error: HashMismatchException) {
                 Log.w(TAG, "Rejected a download of ${engine.pypiName}", error)
@@ -106,9 +117,10 @@ internal class PyPiEngineUpdater @Inject constructor(
             } catch (error: IOException) {
                 Log.w(TAG, "Could not install ${engine.pypiName}", error)
                 UpdateResult.Failed(error.message ?: error.javaClass.simpleName)
+            } finally {
+                updating.value = null
             }
         }
-    }
 
     override suspend fun resetToBuiltIn(): Unit = withContext(io) {
         operation.withLock {
@@ -190,6 +202,7 @@ internal class PyPiEngineUpdater @Inject constructor(
         active = store.activeVersion(engine.wireName),
         bad = store.badVersion(engine.wireName),
         updatedInProcess = engine in updatedInProcess.value,
+        updating = updating.value == engine,
     )
 
     /** The network may have gone away while waiting for the answer. */

@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -88,56 +89,66 @@ class ChaquopyEngineRunner @Inject constructor(
             Log.e(TAG, "Job ${request.jobId} failed outside the engine", error)
             detail = describe(error)
         }
+        // The bridge drops an update that does not fit the app; let Settings show it.
+        runtime.syncOverlays()
         events.send(EngineEvent.Failed(ErrorCode.UNKNOWN, detail, events.lastCounts))
     }
 
     override suspend fun resolve(engine: EngineId, target: DownloadTarget, session: Session?): TargetPreview? =
-        call("resolve", RESOLVE_TIMEOUT) {
+        call("resolve", RESOLVE_TIMEOUT, { runtime.bridgeFor(engine) }) { bridge ->
             val targetJson = PythonJson.encodeToString(DownloadTarget.serializer(), target)
             val sessionJson = session?.let { PythonJson.encodeToString(Session.serializer(), it) }
-            val preview = runtime.bridgeFor(engine)
+            val preview = bridge
                 .callAttr("resolve", engine.wireName, targetJson, sessionJson).toString()
             preview.takeIf { it.isNotEmpty() }
                 ?.let { PythonJson.decodeFromString(TargetPreview.serializer(), it) }
         }
 
     override suspend fun version(engine: EngineId): EngineVersion? =
-        call("version", IMPORT_TIMEOUT) {
-            val version = runtime.bridgeFor(engine).callAttr("version", engine.wireName).toString()
+        call("version", IMPORT_TIMEOUT, { runtime.bridgeFor(engine) }) { bridge ->
+            val version = bridge.callAttr("version", engine.wireName).toString()
             version.takeIf { it.isNotEmpty() }?.let { EngineVersion(it, builtIn = !runtime.isOverlay(engine)) }
         }
 
     override suspend fun validateFilter(expression: String, story: Boolean): String? {
         if (expression.isBlank()) return null
         // When Python is unavailable nothing is known against the filter; the job reports it later.
-        return call("validate_filter", IMPORT_TIMEOUT) {
-            runtime.bridgeFor(EngineId.INSTALOADER)
-                .callAttr("validate_filter", expression, story).toString().takeIf { it.isNotEmpty() }
+        return call("validate_filter", IMPORT_TIMEOUT, { runtime.bridgeFor(EngineId.INSTALOADER) }) { bridge ->
+            bridge.callAttr("validate_filter", expression, story).toString().takeIf { it.isNotEmpty() }
         }
     }
 
     override suspend fun whoAmI(session: Session): SessionCheck =
-        call("who_am_i", WHO_AM_I_TIMEOUT) {
+        call("who_am_i", WHO_AM_I_TIMEOUT, { runtime.bridge() }) { bridge ->
             val json = PythonJson.encodeToString(Session.serializer(), session)
-            parseSessionCheck(runtime.bridge().callAttr("who_am_i", json).toString())
+            parseSessionCheck(bridge.callAttr("who_am_i", json).toString())
         } ?: SessionCheck.Unknown
 
     /**
-     * Runs a blocking Python call; null when it fails or takes longer than [timeout]. Python cannot
-     * be interrupted, so the call runs in the app's scope and is left to end by itself.
+     * Runs a blocking Python call; null when it fails or takes longer than [timeout]. Starting
+     * Python and importing an engine ([prepare]) can take many seconds on the first call and has
+     * its own, longer limit. Python cannot be interrupted, so the work runs in the app's scope and
+     * is left to end by itself.
      */
-    private suspend fun <T : Any> call(name: String, timeout: Duration, block: () -> T?): T? {
-        val result = appScope.async(io) {
-            try {
-                block()
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                Log.w(TAG, "Python call $name failed", error)
-                null
-            }
+    private suspend fun <T : Any> call(
+        name: String,
+        timeout: Duration,
+        prepare: () -> PyObject,
+        block: (PyObject) -> T?,
+    ): T? {
+        val bridge = withTimeoutOrNull(IMPORT_TIMEOUT) { attempt(name, prepare).await() } ?: return null
+        return withTimeoutOrNull(timeout) { attempt(name) { block(bridge) }.await() }
+    }
+
+    private fun <T : Any> attempt(name: String, block: () -> T?): Deferred<T?> = appScope.async(io) {
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.w(TAG, "Python call $name failed", error)
+            null
         }
-        return withTimeoutOrNull(timeout) { result.await() }
     }
 
     private fun decodeEvent(json: String): EngineEvent? = try {

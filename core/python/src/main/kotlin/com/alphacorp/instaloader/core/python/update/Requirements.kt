@@ -43,8 +43,14 @@ internal data class Requirement(
 /** Reads `requires_dist` entries and decides which of them the app would have to provide. */
 internal object Requirements {
 
-    /** Packages shipped in the APK alongside the engines. */
-    val BUNDLED: Set<String> = setOf("requests", "urllib3", "certifi", "idna", "charset-normalizer")
+    /** Packages shipped in the APK alongside the engines. Must match this module's pip block. */
+    val BUNDLED: Map<String, String> = mapOf(
+        "requests" to "2.34.2",
+        "urllib3" to "2.8.1",
+        "certifi" to "2026.11.20",
+        "idna" to "3.22",
+        "charset-normalizer" to "3.5.3",
+    )
 
     private val ENTRY = Regex("""\s*([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*])?\s*(.*)""")
     private val EXTRA_MARKER = Regex("""\bextra\s*==""")
@@ -59,18 +65,22 @@ internal object Requirements {
     }
 
     /**
-     * Names of the hard dependencies in [requiresDist] that are not in [bundled]. Entries that
+     * Names of the hard dependencies in [requiresDist] that [bundled] does not satisfy. Entries that
      * only apply to an extra or to another platform are ignored; entries that cannot be read are
      * reported as missing so that an update is never installed on a guess.
      */
     fun missing(
         requiresDist: List<String>,
-        bundled: Set<String> = BUNDLED,
+        bundled: Map<String, String> = BUNDLED,
         environment: MarkerEnvironment = MarkerEnvironment.Bundled,
     ): List<String> = requiresDist.mapNotNull { entry ->
         val requirement = parse(entry) ?: return@mapNotNull entry.trim()
         if (!applies(requirement.marker, environment)) return@mapNotNull null
-        requirement.name.takeIf { it !in bundled }
+        val shipped = bundled[requirement.name]?.let { Pep440Version.parse(it) }
+        // Older metadata writes the versions in parentheses: "requests (>=2.25)".
+        val specifier = requirement.specifier.trim().removeSurrounding("(", ")")
+        val satisfied = shipped != null && (specifier.isBlank() || SpecifierSet.allows(specifier, shipped))
+        requirement.name.takeUnless { satisfied }
     }.distinct()
 
     fun applies(marker: String?, environment: MarkerEnvironment): Boolean {
