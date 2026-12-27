@@ -25,11 +25,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,7 @@ import com.alphacorp.instaloader.core.designsystem.component.SecondaryButton
 import com.alphacorp.instaloader.core.designsystem.component.SectionHeader
 import com.alphacorp.instaloader.core.designsystem.component.StatusIcon
 import com.alphacorp.instaloader.core.designsystem.component.TextAction
+import com.alphacorp.instaloader.core.designsystem.component.canAlsoRetry
 import com.alphacorp.instaloader.core.designsystem.component.icon
 import com.alphacorp.instaloader.core.designsystem.component.jobStepLabel
 import com.alphacorp.instaloader.core.designsystem.component.nextStep
@@ -106,12 +109,20 @@ fun JobDetailsScreen(
     fun say(message: String) {
         scope.launch { snackbar.showSnackbar(message) }
     }
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(resources.getString(messageText(it)))
+            viewModel.messageShown()
+        }
+    }
     fun openFolder(job: DownloadJob) {
         val folder = job.folderRef ?: return
         if (viewModel.storage.openFolderIntents(folder).any(context::tryStart)) return
         scope.launch {
             val place = resources.getString(R.string.dls_files_are_in, job.displayFolder ?: folder)
-            if (snackbar.showSnackbar(place, actionLabel = copyPath) == SnackbarResult.ActionPerformed) {
+            val result = snackbar.showSnackbar(place, actionLabel = copyPath, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) {
                 context.copy(folder)
             }
         }
@@ -146,14 +157,15 @@ fun JobDetailsScreen(
                     Actions(
                         job = job,
                         step = job.nextStep(state.rowContext),
+                        alsoRetry = job.canAlsoRetry(state.rowContext),
                         onOpenFolder = { openFolder(job) },
                         onDownloadAgain = viewModel::downloadAgain,
                         onCancel = viewModel::cancel,
                         onStep = { step ->
                             when (step) {
                                 JobStep.RESUME, JobStep.RETRY -> viewModel.resume()
-                                JobStep.RETRY_FAILED -> viewModel.retryFailed(job)
-                                JobStep.LOG_IN -> navigation.openLogin()
+                                JobStep.RETRY_FAILED -> viewModel.retryFailed()
+                                JobStep.LOG_IN, JobStep.CONFIRM_ACCOUNT -> navigation.openLogin()
                                 JobStep.CHANGE_ENGINE -> navigation.openEngine(job.target.type)
                                 JobStep.OPEN_STORAGE -> navigation.openSaveLocation()
                                 JobStep.OPEN_ADVANCED -> navigation.openAdvanced()
@@ -240,8 +252,8 @@ private fun Summary(job: DownloadJob) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (job.status == JobStatus.RUNNING || job.status == JobStatus.SAVING) {
-                InlineProgress(job.counts.fraction, Modifier.padding(top = Spacing.xs))
+            if (job.status == JobStatus.RUNNING || job.status == JobStatus.SAVING || job.status == JobStatus.STOPPING) {
+                InlineProgress(job.counts.fraction.takeIf { job.status == JobStatus.RUNNING }, Modifier.padding(top = Spacing.xs))
             }
         }
     }
@@ -251,6 +263,7 @@ private fun Summary(job: DownloadJob) {
 private fun Actions(
     job: DownloadJob,
     step: JobStep?,
+    alsoRetry: Boolean,
     onOpenFolder: () -> Unit,
     onDownloadAgain: () -> Unit,
     onCancel: () -> Unit,
@@ -262,6 +275,9 @@ private fun Actions(
     ) {
         // The next step outranks the folder: a stopped download needs an answer first.
         if (step != null) PrimaryButton(jobStepLabel(step), { onStep(step) })
+        if (alsoRetry) {
+            SecondaryButton(jobStepLabel(JobStep.RETRY), { onStep(JobStep.RETRY) }, Modifier.fillMaxWidth())
+        }
         if (job.folderRef != null) {
             val open = stringResource(R.string.dls_open_folder)
             if (step == null) {

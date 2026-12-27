@@ -46,6 +46,8 @@ fun AppShell(viewModel: MainViewModel, activeDownloads: Int) {
     var sharedText by rememberSaveable { mutableStateOf<String?>(null) }
     var downloadsTab by rememberSaveable { mutableStateOf<DownloadsTab?>(null) }
 
+    var fullScreen by remember { mutableStateOf(false) }
+
     LaunchedEffect(request) {
         when (val wanted = request) {
             is AppRequest.Shared -> {
@@ -113,7 +115,7 @@ fun AppShell(viewModel: MainViewModel, activeDownloads: Int) {
             Destination.Appearance -> AppearanceScreen(back)
             Destination.Advanced -> AdvancedScreen(back)
             Destination.About -> AboutScreen(back)
-            Destination.Login -> LoginScreen(back)
+            Destination.Login -> LoginScreen(back, onFullScreen = { fullScreen = it })
         }
     }
 
@@ -139,6 +141,7 @@ fun AppShell(viewModel: MainViewModel, activeDownloads: Int) {
             AppNavItem(stringResource(R.string.tab_settings), AppIcon.Settings, AppIcon.SettingsFilled),
         ),
         onSelect = { navigator.select(AppTab.entries[it]) },
+        visible = !fullScreen,
     ) {
         NavDisplay(entries = shown, modifier = Modifier.fillMaxSize(), onBack = navigator::back)
     }

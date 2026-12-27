@@ -1,22 +1,26 @@
 package com.alphacorp.instaloader.feature.downloads
 
 import android.text.format.DateUtils
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,14 +44,23 @@ import com.alphacorp.instaloader.core.designsystem.component.EmptyState
 import com.alphacorp.instaloader.core.designsystem.component.JobRow
 import com.alphacorp.instaloader.core.designsystem.component.JobStep
 import com.alphacorp.instaloader.core.designsystem.component.MenuAction
+import com.alphacorp.instaloader.core.designsystem.component.MessageBlock
 import com.alphacorp.instaloader.core.designsystem.component.NoticeRow
 import com.alphacorp.instaloader.core.designsystem.component.OverflowMenu
 import com.alphacorp.instaloader.core.designsystem.component.ScreenColumn
 import com.alphacorp.instaloader.core.designsystem.component.SectionHeader
+import com.alphacorp.instaloader.core.designsystem.component.TextAction
 import com.alphacorp.instaloader.core.designsystem.component.UiAction
+import com.alphacorp.instaloader.core.designsystem.component.canAlsoRetry
+import com.alphacorp.instaloader.core.designsystem.component.jobStepLabel
+import com.alphacorp.instaloader.core.designsystem.component.screenMargin
 import com.alphacorp.instaloader.core.designsystem.icon.AppIcon
+import com.alphacorp.instaloader.core.designsystem.text.JobStatusText
+import com.alphacorp.instaloader.core.designsystem.text.Recovery
+import com.alphacorp.instaloader.core.designsystem.text.errorSentence
 import com.alphacorp.instaloader.core.designsystem.theme.Spacing
 import com.alphacorp.instaloader.core.model.DownloadJob
+import com.alphacorp.instaloader.core.model.ErrorCode
 import com.alphacorp.instaloader.core.model.JobStatus
 import com.alphacorp.instaloader.core.model.TargetType
 import kotlinx.coroutines.launch
@@ -93,19 +107,41 @@ fun DownloadsScreen(
         when (step) {
             JobStep.RESUME, JobStep.RETRY -> viewModel.resume(job.id)
             JobStep.RETRY_FAILED -> viewModel.retryFailed(job)
-            JobStep.LOG_IN -> navigation.openLogin()
+            JobStep.LOG_IN, JobStep.CONFIRM_ACCOUNT -> navigation.openLogin()
             JobStep.CHANGE_ENGINE -> navigation.openEngine(job.target.type)
             JobStep.OPEN_STORAGE -> navigation.openSaveLocation()
             JobStep.OPEN_ADVANCED -> navigation.openAdvanced()
         }
     }
-    val removed = stringResource(R.string.dls_removed)
-    val undo = stringResource(R.string.dls_undo)
-    val onRemove: (Long) -> Unit = { id ->
-        viewModel.hide(id)
+    val resources = LocalResources.current
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    LaunchedEffect(message) {
+        message?.let {
+            snackbar.showSnackbar(resources.getString(messageText(it)))
+            viewModel.messageShown()
+        }
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.confirmAll() }
+    }
+    val onRemove: (Removal) -> Unit = { removal ->
+        if (removal is Removal.Hidden) viewModel.hide(removal.jobId)
         scope.launch {
-            val result = snackbar.showSnackbar(removed, actionLabel = undo)
-            if (result == SnackbarResult.ActionPerformed) viewModel.undoHide(id) else viewModel.confirmHide(id)
+            // Only the last removal can be undone, so an older offer makes way for it.
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(
+                message = resources.getString(
+                    if (removal is Removal.Hidden) R.string.dls_removed else R.string.dls_dequeued,
+                ),
+                actionLabel = resources.getString(R.string.dls_undo),
+                duration = SnackbarDuration.Long,
+            )
+            val undo = result == SnackbarResult.ActionPerformed
+            when (removal) {
+                is Removal.Hidden ->
+                    if (undo) viewModel.undoHide(removal.jobId) else viewModel.confirmHide(removal.jobId)
+                is Removal.Dequeued -> if (undo) viewModel.queueAgain(removal.job)
+            }
         }
     }
 
@@ -147,7 +183,7 @@ fun DownloadsScreen(
             HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
                 ScreenColumn {
                     if (page == DownloadsTab.QUEUE.ordinal) {
-                        QueueList(state, navigation.openJob, onStep, viewModel) {
+                        QueueList(state, navigation, onStep, onRemove, viewModel) {
                             scope.launch { pager.animateScrollToPage(DownloadsTab.HISTORY.ordinal) }
                         }
                     } else {
@@ -190,8 +226,9 @@ fun DownloadsScreen(
 @Composable
 private fun QueueList(
     state: DownloadsUiState,
-    openJob: (Long) -> Unit,
+    navigation: DownloadsNavigation,
     onStep: (DownloadJob, JobStep) -> Unit,
+    onRemove: (Removal) -> Unit,
     viewModel: DownloadsViewModel,
     seeHistory: () -> Unit,
 ) {
@@ -205,24 +242,64 @@ private fun QueueList(
         )
         return
     }
+    val waiting = state.queue.filter { it.status == JobStatus.QUEUED }
     LazyColumn(contentPadding = PaddingValues(vertical = Spacing.xs)) {
-        if (!state.online) {
+        val pausedBy = state.pausedBy
+        if (pausedBy != null && waiting.isNotEmpty()) {
+            item(key = "paused") { PausedNotice(pausedBy, navigation, viewModel::continueQueue) }
+        } else if (!state.online) {
             item(key = "offline") {
                 NoticeRow(AppIcon.WifiOff, stringResource(R.string.dls_offline), Modifier.animateItem())
             }
         }
-        itemsIndexed(state.queue, key = { _, job -> job.id }) { _, job ->
-            val stopped = job.status == JobStatus.INTERRUPTED
+        items(state.queue, key = { it.id }) { job ->
             JobRow(
                 job = job,
                 context = state.rowContext,
-                onClick = { openJob(job.id) },
+                onClick = { navigation.openJob(job.id) },
                 onStep = { onStep(job, it) },
                 modifier = Modifier.animateItem(),
-                onCancel = { if (stopped) viewModel.discard(job.id) else viewModel.cancel(job.id) },
+                onCancel = {
+                    when (job.status) {
+                        JobStatus.INTERRUPTED -> onRemove(Removal.Hidden(job.id))
+                        JobStatus.QUEUED -> {
+                            viewModel.cancel(job.id)
+                            // One that ran before moves to History, where it can be resumed.
+                            if (!job.hasRun) onRemove(Removal.Dequeued(job))
+                        }
+                        else -> viewModel.cancel(job.id)
+                    }
+                },
+                ahead = waiting.indexOf(job).takeIf { it >= 0 }?.plus(state.queue.count { it.status == JobStatus.RUNNING || it.status == JobStatus.SAVING }),
             )
         }
     }
+}
+
+/** Why nothing is moving, and the way on. */
+@Composable
+private fun PausedNotice(reason: ErrorCode, navigation: DownloadsNavigation, onContinue: () -> Unit) {
+    Column(Modifier.padding(horizontal = screenMargin(), vertical = Spacing.xs)) {
+        MessageBlock(
+            icon = AppIcon.PauseCircle,
+            title = stringResource(R.string.dls_paused),
+            body = errorSentence(reason),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            TextAction(stringResource(R.string.dls_continue), onContinue)
+            when (JobStatusText.recovery(reason)) {
+                Recovery.LOG_IN -> TextAction(stringResource(R.string.dls_open_login), navigation.openLogin)
+                Recovery.ALLOW_ACCESS -> TextAction(stringResource(R.string.dls_save_location), navigation.openSaveLocation)
+                else -> Unit
+            }
+        }
+    }
+}
+
+internal fun messageText(message: DownloadsMessage): Int = when (message) {
+    DownloadsMessage.QUEUED -> R.string.dls_queued
+    DownloadsMessage.ALREADY_QUEUED -> R.string.dls_already_queued
+    DownloadsMessage.GONE -> R.string.dls_gone
 }
 
 @Composable
@@ -232,7 +309,7 @@ private fun HistoryList(
     openJob: (Long) -> Unit,
     onStep: (DownloadJob, JobStep) -> Unit,
     onDownloadAgain: (Long) -> Unit,
-    onRemove: (Long) -> Unit,
+    onRemove: (Removal) -> Unit,
 ) {
     if (history.itemCount == 0) {
         if (history.loadState.refresh is LoadState.NotLoading) {
@@ -246,6 +323,7 @@ private fun HistoryList(
     }
     val again = stringResource(R.string.dls_download_again)
     val remove = stringResource(R.string.dls_remove)
+    val retry = jobStepLabel(JobStep.RETRY)
     LazyColumn(contentPadding = PaddingValues(vertical = Spacing.xs)) {
         items(
             count = history.itemCount,
@@ -264,9 +342,10 @@ private fun HistoryList(
                     onClick = { openJob(item.job.id) },
                     onStep = { onStep(item.job, it) },
                     modifier = Modifier.animateItem(),
-                    menu = listOf(
+                    menu = listOfNotNull(
+                        MenuAction(retry) { onStep(item.job, JobStep.RETRY) }.takeIf { item.job.canAlsoRetry(state.rowContext) },
                         MenuAction(again) { onDownloadAgain(item.job.id) },
-                        MenuAction(remove) { onRemove(item.job.id) },
+                        MenuAction(remove) { onRemove(Removal.Hidden(item.job.id)) },
                     ),
                 )
                 null -> Unit

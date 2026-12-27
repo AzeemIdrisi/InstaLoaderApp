@@ -61,6 +61,24 @@ fun usableSections(
     loggedIn: Boolean,
 ): Set<ProfileSection> = chosen.filterTo(linkedSetOf()) { sectionBlock(it, capabilities, loggedIn) == null }
 
+/** What the user's choices mean for this target. Nothing they cannot see on screen may apply. */
+fun effectiveChoices(
+    target: DownloadTarget?,
+    picked: DownloadChoices,
+    capabilities: EngineCapabilities,
+    loggedIn: Boolean,
+): DownloadChoices = when (target) {
+    is DownloadTarget.Profile ->
+        picked.copy(sections = usableSections(picked.sections, capabilities, loggedIn).ifEmpty { picked.sections })
+    // A hashtag has no end, so it always needs a limit.
+    is DownloadTarget.Hashtag ->
+        picked.copy(sections = setOf(ProfileSection.POSTS), limit = picked.limit ?: DownloadChoices.DEFAULT_LIMIT)
+    // May turn out to be a whole profile once it is followed, so never without a limit.
+    is DownloadTarget.Link -> DownloadChoices()
+    null -> picked
+    else -> DownloadChoices(limit = null)
+}
+
 /** Decides the button and the message. The order of the checks is the order of importance. */
 fun decide(s: HomeSituation): HomeDecision {
     val target = when (val parsed = s.parsed) {

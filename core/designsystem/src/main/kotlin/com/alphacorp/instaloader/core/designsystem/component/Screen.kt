@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -96,7 +98,10 @@ fun ScreenColumn(
             .fillMaxSize()
             // On the outer box, so the empty sides of a wide window scroll too.
             .then(if (scrollState != null) Modifier.verticalScroll(scrollState) else Modifier)
-            .padding(contentPadding),
+            .padding(contentPadding)
+            // What the scaffold already covers, such as a pinned button above the keyboard, is not added again.
+            .consumeWindowInsets(contentPadding)
+            .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -163,11 +168,14 @@ fun AppNavigationSuite(
     items: List<AppNavItem>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    /** False while a screen needs the whole window. */
+    visible: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val window = LocalWindowInfo.current.containerDpSize
     val useRail = window.width >= Sizes.mediumWidth || window.height < Sizes.compactHeight
     val layoutType = when {
+        !visible -> NavigationSuiteType.None
         useRail -> NavigationSuiteType.NavigationRail
         rememberKeyboardOpen() -> NavigationSuiteType.None
         else -> NavigationSuiteType.NavigationBar

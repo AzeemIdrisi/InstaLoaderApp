@@ -30,8 +30,9 @@ class MainViewModel @Inject constructor(
     val settings: StateFlow<AppSettings?> =
         settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Everything in the queue, including interrupted downloads that wait for the user. */
     val activeCount: StateFlow<Int> =
-        jobs.queue.map { queue -> queue.count { it.status.isActive } }
+        jobs.queue.map { queue -> queue.size }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _request = MutableStateFlow<AppRequest?>(null)

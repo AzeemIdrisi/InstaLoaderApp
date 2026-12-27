@@ -22,6 +22,7 @@ import com.alphacorp.instaloader.core.storage.StorageAccess
 import com.alphacorp.instaloader.engine.api.EngineRegistry
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,13 +61,21 @@ class SettingsViewModel @Inject constructor(
 
     fun resetAll() = update { AppSettings() }
 
-    /** Saves the filter when it is valid; otherwise hands the reason to [onInvalid]. */
-    fun saveFilter(expression: String, story: Boolean, onSaved: () -> Unit, onInvalid: (String) -> Unit) {
-        viewModelScope.launch {
+    private val _filterCheck = MutableStateFlow<FilterCheck>(FilterCheck.Idle)
+
+    /** Here rather than in the dialog, so a rotation does not lose the answer. */
+    val filterCheck: StateFlow<FilterCheck> = _filterCheck.asStateFlow()
+    private var filterJob: Job? = null
+
+    /** Saves the filter if Python, which may first have to start, accepts it. */
+    fun saveFilter(expression: String, story: Boolean) {
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch {
             val trimmed = expression.trim()
+            _filterCheck.value = FilterCheck.Checking
             val problem = if (trimmed.isEmpty()) null else runner.validateFilter(trimmed, story)
             if (problem != null) {
-                onInvalid(problem)
+                _filterCheck.value = FilterCheck.Invalid(expression, problem)
                 return@launch
             }
             repository.update {
@@ -74,9 +83,22 @@ class SettingsViewModel @Inject constructor(
                     options = if (story) it.options.copy(storyFilter = trimmed) else it.options.copy(postFilter = trimmed),
                 )
             }
-            onSaved()
+            _filterCheck.value = FilterCheck.Saved
         }
     }
+
+    /** The dialog is closed; an answer that is still on its way no longer counts. */
+    fun endFilterEdit() {
+        filterJob?.cancel()
+        _filterCheck.value = FilterCheck.Idle
+    }
+}
+
+sealed interface FilterCheck {
+    data object Idle : FilterCheck
+    data object Checking : FilterCheck
+    data class Invalid(val expression: String, val reason: String) : FilterCheck
+    data object Saved : FilterCheck
 }
 
 data class StorageUiState(
@@ -85,6 +107,7 @@ data class StorageUiState(
     val access: StorageAccess = StorageAccess.READY,
     val lowSpace: Boolean = false,
     val rejectedFolder: String? = null,
+    val customFolderSupported: Boolean = true,
 )
 
 @HiltViewModel
@@ -93,7 +116,7 @@ class SaveLocationViewModel @Inject constructor(
     private val storage: DownloadStorage,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(StorageUiState())
+    private val _state = MutableStateFlow(StorageUiState(customFolderSupported = storage.supportsCustomFolder))
     val state: StateFlow<StorageUiState> = _state.asStateFlow()
 
     init {
@@ -164,7 +187,7 @@ sealed interface EngineMessage {
 class EngineViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val updater: EngineUpdater,
-    registry: EngineRegistry,
+    private val registry: EngineRegistry,
     jobs: JobRepository,
     sessions: SessionRepository,
 ) : ViewModel() {
@@ -198,7 +221,13 @@ class EngineViewModel @Inject constructor(
     )
 
     fun select(engine: EngineId) {
-        viewModelScope.launch { repository.update { it.copy(engine = engine) } }
+        viewModelScope.launch {
+            repository.update {
+                // An engine that only saves videos would save nothing at all with videos turned off.
+                val videos = it.options.videos || !registry[engine].capabilities.photos
+                it.copy(engine = engine, options = it.options.copy(videos = videos))
+            }
+        }
     }
 
     fun check() {

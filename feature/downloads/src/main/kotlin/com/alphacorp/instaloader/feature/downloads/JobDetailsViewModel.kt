@@ -14,14 +14,18 @@ import com.alphacorp.instaloader.core.model.JobProblem
 import com.alphacorp.instaloader.core.model.LoginState
 import com.alphacorp.instaloader.core.model.SavedItem
 import com.alphacorp.instaloader.core.storage.DownloadStorage
+import com.alphacorp.instaloader.core.storage.StorageAccess
 import com.alphacorp.instaloader.downloadservice.DownloadController
+import com.alphacorp.instaloader.downloadservice.EnqueueResult
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -46,15 +50,34 @@ class JobDetailsViewModel @AssistedInject constructor(
     val state: StateFlow<JobDetailsUiState> = combine(
         jobs.observe(jobId), jobs.problems(jobId), settings.settings, sessions.loginState,
     ) { job, problems, current, login ->
-        JobDetailsUiState(job, problems, JobRowContext(login is LoginState.LoggedIn, current.engine), loaded = true)
+        JobDetailsUiState(
+            job, problems,
+            JobRowContext(login is LoginState.LoggedIn, current.engine, storage.access() == StorageAccess.READY),
+            loaded = true,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JobDetailsUiState())
 
     val files: Flow<PagingData<SavedItem>> = jobs.savedItems(jobId).cachedIn(viewModelScope)
 
     fun cancel() = launch { controller.cancel(jobId) }
-    fun resume() = launch { controller.resume(jobId) }
-    fun downloadAgain() = launch { controller.downloadAgain(jobId) }
-    fun retryFailed(job: DownloadJob) = launch { controller.enqueue(job.target, job.choices) }
+    fun resume() = launch { say(controller.resume(jobId), quietly = true) }
+    fun downloadAgain() = launch { say(controller.downloadAgain(jobId)) }
+    fun retryFailed() = launch { say(controller.retryMissing(jobId)) }
+
+    private val _message = MutableStateFlow<DownloadsMessage?>(null)
+    val message: StateFlow<DownloadsMessage?> = _message.asStateFlow()
+
+    fun messageShown() {
+        _message.value = null
+    }
+
+    private fun say(result: EnqueueResult?, quietly: Boolean = false) {
+        _message.value = when (result) {
+            is EnqueueResult.Queued -> DownloadsMessage.QUEUED.takeUnless { quietly }
+            is EnqueueResult.AlreadyQueued -> DownloadsMessage.ALREADY_QUEUED
+            null -> DownloadsMessage.GONE
+        }
+    }
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

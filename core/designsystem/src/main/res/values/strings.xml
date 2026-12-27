@@ -11,7 +11,7 @@
     <string name="ds_link_field_label">Instagram link, username or hashtag</string>
     <string name="ds_checking_link">Checking link…</string>
     <!-- TalkBack text of a navigation item with a badge: "Downloads, 3 in progress" -->
-    <string name="ds_nav_in_progress">%1$s, %2$d in progress</string>
+    <string name="ds_nav_in_progress">%1$s, %2$d in the queue</string>
 
     <!-- Names of downloads. %1$s is "@username" -->
     <string name="ds_name_user">\@%1$s</string>

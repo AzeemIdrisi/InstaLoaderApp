@@ -13,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -44,7 +45,7 @@ private enum class WebProblem { LOAD_FAILED, BLOCKED, NO_WEB_VIEW }
 
 /** Instagram's own login page. The app only looks at the cookies once the login is complete. */
 @Composable
-internal fun LoginWebPage(finishing: Boolean, onPageShown: () -> Unit, onClose: () -> Unit) {
+internal fun LoginWebPage(finishing: Boolean, onPageShown: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val pageShown by rememberUpdatedState(onPageShown)
     var host by remember { mutableStateOf("instagram.com") }
@@ -56,13 +57,9 @@ internal fun LoginWebPage(finishing: Boolean, onPageShown: () -> Unit, onClose: 
             context = context,
             onCommitted = { url ->
                 host = Uri.parse(url).host.orEmpty().removePrefix("www.")
-                pageShown()
+                pageShown(url)
             },
-            onProgress = {
-                progress = it
-                // Instagram moves on after a login without loading a new page.
-                pageShown()
-            },
+            onProgress = { progress = it },
             onProblem = { problem = it },
         )
     }
@@ -98,7 +95,7 @@ internal fun LoginWebPage(finishing: Boolean, onPageShown: () -> Unit, onClose: 
             }
         },
     ) { padding ->
-        val modifier = Modifier.padding(padding)
+        val modifier = Modifier.padding(padding).consumeWindowInsets(padding)
         val restart = {
             problem = null
             webView?.loadUrl(LOGIN_URL)
@@ -182,7 +179,13 @@ private fun createWebView(
 
         override fun onPageCommitVisible(view: WebView, url: String) = onCommitted(url)
 
+        // Also called when Instagram moves on after a login without loading a new page.
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = onCommitted(url)
+
+        // Cookies of a login that needs no new address are only there once the page is done.
+        override fun onPageFinished(view: WebView, url: String) {
+            if (judgeLink(url) == LinkVerdict.ALLOW) onCommitted(url)
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) onProblem(WebProblem.LOAD_FAILED)

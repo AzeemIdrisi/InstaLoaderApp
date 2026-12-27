@@ -6,6 +6,7 @@ import android.net.Uri
 import android.webkit.CookieManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alphacorp.instaloader.core.common.ApplicationScope
 import com.alphacorp.instaloader.core.common.IoDispatcher
 import com.alphacorp.instaloader.core.data.CookieImportResult
 import com.alphacorp.instaloader.core.data.SessionRepository
@@ -18,6 +19,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +43,8 @@ data class LoginUiState(
     val checkFailed: Boolean = false,
     val fileProblem: FileProblem? = null,
     val saveFailed: Boolean = false,
+    /** Instagram did not accept the login it had just issued. */
+    val rejected: Boolean = false,
 )
 
 @HiltViewModel
@@ -49,6 +53,7 @@ class LoginViewModel @Inject constructor(
     private val sessions: SessionRepository,
     private val runner: PythonEngineRunner,
     @param:IoDispatcher private val io: CoroutineDispatcher,
+    @param:ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     private val local = MutableStateFlow(LoginUiState())
@@ -64,7 +69,7 @@ class LoginViewModel @Inject constructor(
     fun openWeb() {
         // Start clean, so switching accounts does not land in the old one.
         clearWebCookies()
-        local.update { it.copy(webOpen = true, saveFailed = false) }
+        local.update { it.copy(webOpen = true, saveFailed = false, rejected = false) }
     }
 
     fun closeWeb() {
@@ -73,19 +78,30 @@ class LoginViewModel @Inject constructor(
         local.update { it.copy(webOpen = false) }
     }
 
-    /** Called after each page of the login; does nothing until Instagram has set its login cookie. */
-    fun onPageShown() {
-        if (local.value.finishing || !local.value.webOpen) return
+    /** Called after each page of the login; does nothing until the login is complete. */
+    fun onPageShown(url: String) {
+        if (local.value.finishing || !local.value.webOpen || isUnfinished(url)) return
         val session = sessionFromCookieHeader(CookieManager.getInstance().getCookie(INSTAGRAM_URL)) ?: return
         local.update { it.copy(finishing = true) }
-        viewModelScope.launch {
-            // The cookie is proof enough; the lookup only adds the name and picture.
-            val found = runner.whoAmI(session) as? SessionCheck.Valid
-            val saved = trySave(session.copy(username = found?.username), found?.avatarUrl)
+        // In the app's scope: a login that has succeeded is kept even when the screen goes away now.
+        appScope.launch {
+            val check = runner.whoAmI(session)
+            val found = check as? SessionCheck.Valid
+            val rejected = check == SessionCheck.Invalid
+            val saved = !rejected && trySave(session.copy(username = found?.username), found?.avatarUrl)
             clearWebCookies()
-            local.update { it.copy(webOpen = false, finishing = false, saveFailed = !saved) }
+            local.update {
+                it.copy(webOpen = false, finishing = false, saveFailed = !saved && !rejected, rejected = rejected)
+            }
         }
     }
+
+    override fun onCleared() {
+        // While finishing, the job above still needs nothing from the web view and clears it itself.
+        if (local.value.webOpen && !local.value.finishing) clearWebCookies()
+    }
+
+    fun messageShown() = local.update { it.copy(saveFailed = false, rejected = false) }
 
     fun importFile(uri: Uri) {
         local.update { it.copy(finishing = true, fileProblem = null) }
@@ -113,7 +129,7 @@ class LoginViewModel @Inject constructor(
             if (sessions.session()?.cookies == session.cookies) {
                 when (result) {
                     is SessionCheck.Valid -> trySave(session.copy(username = result.username), result.avatarUrl)
-                    SessionCheck.Invalid -> sessions.markExpired()
+                    SessionCheck.Invalid -> sessions.markExpired(session)
                     SessionCheck.Unknown -> Unit
                 }
             }
@@ -131,11 +147,12 @@ class LoginViewModel @Inject constructor(
         } ?: return FileProblem.NOT_READABLE
         // A login that works now must survive a file that turns out to be useless.
         val previous = sessions.session()
+        val previousExpired = previous != null && sessions.usableSession() == null
         return try {
             when (sessions.importCookiesTxt(text)) {
                 CookieImportResult.NotACookieFile -> FileProblem.NOT_READABLE
                 CookieImportResult.NoInstagramLogin -> FileProblem.NO_LOGIN
-                is CookieImportResult.Imported -> verifyImport(previous)
+                is CookieImportResult.Imported -> verifyImport(previous, previousExpired)
             }
         } catch (_: IOException) {
             local.update { it.copy(saveFailed = true) }
@@ -143,7 +160,7 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    private suspend fun verifyImport(previous: Session?): FileProblem? {
+    private suspend fun verifyImport(previous: Session?, previousExpired: Boolean): FileProblem? {
         val imported = sessions.session() ?: return FileProblem.NO_LOGIN
         return when (val result = runner.whoAmI(imported)) {
             is SessionCheck.Valid -> {
@@ -151,7 +168,12 @@ class LoginViewModel @Inject constructor(
                 null
             }
             SessionCheck.Invalid -> {
-                if (previous != null) sessions.save(previous) else sessions.logOut()
+                if (previous == null) {
+                    sessions.logOut()
+                } else {
+                    sessions.save(previous)
+                    if (previousExpired) sessions.markExpired(previous)
+                }
                 FileProblem.EXPIRED
             }
             SessionCheck.Unknown -> null

@@ -1,5 +1,6 @@
 package com.alphacorp.instaloader.feature.settings
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,10 @@ fun SaveLocationScreen(
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.onFolderPicked(uri)
     }
+    val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // Refused for good, Android no longer asks; the app's own page is where it can be allowed.
+        if (granted) viewModel.refresh() else context.openAppSettings()
+    }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val noPicker = stringResource(R.string.set_no_picker)
@@ -76,30 +82,39 @@ fun SaveLocationScreen(
     SettingsPage(stringResource(R.string.set_location), onBack, snackbar) {
         RadioRow(
             title = stringResource(R.string.set_default_folder),
-            selected = state.customFolder == null,
+            selected = state.customFolder == null || !state.customFolderSupported,
             onClick = viewModel::useDefault,
             supporting = stringResource(R.string.set_default_folder_note),
         )
         RadioRow(
             title = stringResource(R.string.set_other_folder),
-            selected = state.customFolder != null,
+            selected = state.customFolder != null && state.customFolderSupported,
             onClick = pick,
-            supporting = if (state.customFolder != null) {
-                state.display
-            } else {
-                stringResource(R.string.set_other_folder_note)
+            supporting = when {
+                !state.customFolderSupported -> stringResource(R.string.set_other_folder_android_10)
+                state.customFolder != null -> state.display
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> stringResource(R.string.set_other_folder_note)
+                else -> stringResource(R.string.set_other_folder_note_old)
             },
+            enabled = state.customFolderSupported,
         )
-        if (state.access == StorageAccess.NEEDS_ALL_FILES_ACCESS) {
+        if (state.access != StorageAccess.READY) {
+            val allFiles = state.access == StorageAccess.NEEDS_ALL_FILES_ACCESS
             Column(Modifier.padding(horizontal = screenMargin(), vertical = Spacing.xs)) {
                 MessageBlock(
                     icon = AppIcon.FolderOpen,
-                    title = stringResource(R.string.set_access_title),
+                    title = stringResource(if (allFiles) R.string.set_access_title else R.string.set_write_title),
                     body = stringResource(R.string.set_access_body),
                 )
                 PrimaryButton(
                     label = stringResource(R.string.set_allow_access),
-                    onClick = { viewModel.allFilesAccessIntent()?.let(context::tryOpen) },
+                    onClick = {
+                        if (allFiles) {
+                            viewModel.allFilesAccessIntent()?.let(context::tryOpen)
+                        } else {
+                            writePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        }
+                    },
                     modifier = Modifier.padding(top = Spacing.sm),
                 )
             }
@@ -188,7 +203,8 @@ fun FilesScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel
             title = stringResource(R.string.set_videos),
             checked = options.videos,
             onCheckedChange = { on ->
-                if (!on && !options.photos) {
+                // With an engine that ignores photos, videos are all there is.
+                if (!on && !(options.photos && photosWork)) {
                     scope.launch { snackbar.showSnackbar(needOne) }
                 } else {
                     viewModel.updateOptions { it.copy(videos = on) }
@@ -197,9 +213,10 @@ fun FilesScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel
         )
         SwitchRow(
             title = stringResource(R.string.set_profile_picture),
-            checked = options.profilePicture,
+            checked = options.profilePicture && photosWork,
             onCheckedChange = { on -> viewModel.updateOptions { it.copy(profilePicture = on) } },
-            supporting = stringResource(R.string.set_profile_picture_note),
+            supporting = if (photosWork) stringResource(R.string.set_profile_picture_note) else unavailable,
+            enabled = photosWork,
         )
         SectionHeader(stringResource(R.string.set_extras), Modifier.padding(top = Spacing.md))
         ExtraSwitch(
@@ -360,7 +377,7 @@ fun AdvancedScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMo
             viewModel.updateOptions { it.copy(maxAttempts = value) }
             done()
         }
-        Editing.TIMEOUT -> NumberDialog(R.string.set_timeout, options.timeoutSeconds, 10..300, done) { value ->
+        Editing.TIMEOUT -> NumberDialog(R.string.set_timeout, options.timeoutSeconds, DownloadOptions.MIN_TIMEOUT_SECONDS..DownloadOptions.MAX_TIMEOUT_SECONDS, done) { value ->
             viewModel.updateOptions { it.copy(timeoutSeconds = value) }
             done()
         }
@@ -445,17 +462,22 @@ private fun NumberDialog(title: Int, value: Int, range: IntRange, onDismiss: () 
 @Composable
 private fun FilterDialog(story: Boolean, value: String, viewModel: SettingsViewModel, onClose: () -> Unit) {
     val resources = LocalResources.current
-    var rejected by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val check by viewModel.filterCheck.collectAsStateWithLifecycle()
+    val close = {
+        viewModel.endFilterEdit()
+        onClose()
+    }
+    LaunchedEffect(check) { if (check == FilterCheck.Saved) close() }
     ValueDialog(
         title = stringResource(if (story) R.string.set_story_filter else R.string.set_post_filter),
         value = value,
-        onSave = { text ->
-            viewModel.saveFilter(text, story, onSaved = onClose, onInvalid = { rejected = text to it })
-        },
-        onDismiss = onClose,
+        onSave = { if (check != FilterCheck.Checking) viewModel.saveFilter(it, story) },
+        onDismiss = close,
         body = stringResource(if (story) R.string.set_story_filter_help else R.string.set_post_filter_help),
+        helper = { resources.getString(R.string.set_checking).takeIf { check == FilterCheck.Checking } },
         validate = { text ->
-            rejected?.takeIf { it.first == text }?.let { resources.getString(R.string.set_filter_invalid, it.second) }
+            (check as? FilterCheck.Invalid)?.takeIf { it.expression == text }
+                ?.let { resources.getString(R.string.set_filter_invalid, it.reason) }
         },
     )
 }
@@ -514,10 +536,17 @@ internal fun Context.tryOpen(intent: Intent) {
     try {
         startActivity(intent)
     } catch (_: ActivityNotFoundException) {
-        // Some phones lack this page; the app's own settings page always exists.
+        openAppSettings()
+    }
+}
+
+internal fun Context.openAppSettings() {
+    try {
         startActivity(
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)),
         )
+    } catch (_: ActivityNotFoundException) {
+        // Every Android has this page; nothing sensible is left to offer without it.
     }
 }
 

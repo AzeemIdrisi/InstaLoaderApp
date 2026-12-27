@@ -102,4 +102,16 @@ class HomeLogicTest {
             decide(situation().copy(rateLimited = true)),
         )
     }
+
+    @Test
+    fun `choices for profiles do not leak into other targets`() {
+        val picked = DownloadChoices(setOf(ProfileSection.STORIES, ProfileSection.POSTS), limit = null, sinceEpochDay = 20_000)
+        fun choices(target: DownloadTarget) = effectiveChoices(target, picked, full, loggedIn = false)
+
+        assertEquals(picked.copy(sections = setOf(ProfileSection.POSTS)), choices(profile))
+        assertEquals(50, choices(DownloadTarget.Hashtag("sunset")).limit)
+        assertEquals(DownloadChoices(limit = null), choices(DownloadTarget.Reel("Cabc123")))
+        // A share link can lead to a profile with thousands of posts.
+        assertEquals(DownloadChoices.DEFAULT_LIMIT, choices(DownloadTarget.Link("https://www.instagram.com/share/x")).limit)
+    }
 }

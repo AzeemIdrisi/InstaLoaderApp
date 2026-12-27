@@ -40,12 +40,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class Lookup { NONE, LOADING, FAILED, DONE }
@@ -66,10 +66,12 @@ data class HomeUiState(
     val current: DownloadJob? = null,
     val waiting: Int = 0,
     val recent: List<DownloadJob> = emptyList(),
+    val pausedBy: ErrorCode? = null,
+    val storageReady: Boolean = true,
     val loaded: Boolean = false,
 ) {
     val loggedIn: Boolean get() = login is LoginState.LoggedIn
-    val rowContext: JobRowContext get() = JobRowContext(loggedIn, engine)
+    val rowContext: JobRowContext get() = JobRowContext(loggedIn, engine, storageReady)
 }
 
 sealed interface HomeEvent {
@@ -110,6 +112,7 @@ class HomeViewModel @Inject constructor(
         val login: LoginState,
         val online: Boolean,
         val access: StorageAccess,
+        val pausedBy: ErrorCode?,
     )
 
     private val text = MutableStateFlow(input)
@@ -139,7 +142,9 @@ class HomeViewModel @Inject constructor(
         Typed(if (target != null) ParsedInput.Recognised(target) else parsed, settled, found, picked, last)
     }
 
-    private val environment = combine(settings.settings, sessions.loginState, network.isOnline, access, ::Environment)
+    private val environment = combine(
+        settings.settings, sessions.loginState, network.isOnline, access, controller.pausedBy, ::Environment,
+    )
 
     val state: StateFlow<HomeUiState> =
         combine(typed, environment, jobs.queue, jobs.recent(RECENT_SCAN), ::buildState)
@@ -149,6 +154,12 @@ class HomeViewModel @Inject constructor(
         refreshAccess()
         // Load Python early so the first lookup does not spend its time limit on it.
         viewModelScope.launch { engines[settings.current().engine].version() }
+        viewModelScope.launch {
+            // Another login or engine can see something else, for example a private profile.
+            combine(settings.settings, sessions.loginState) { current, login ->
+                current.engine to (login as? LoginState.LoggedIn)?.username.orEmpty() + (login is LoginState.LoggedIn)
+            }.distinctUntilChanged().drop(1).collect { if (lookup.value != null) lookUp() }
+        }
         if (input.isNotBlank()) lookUp()
     }
 
@@ -206,7 +217,7 @@ class HomeViewModel @Inject constructor(
 
     /** Runs the same request again; items that were saved are skipped. */
     fun retryFailed(job: DownloadJob) {
-        viewModelScope.launch { controller.enqueue(job.target, job.choices) }
+        viewModelScope.launch { controller.retryMissing(job.id) }
     }
 
     private fun replaceInput(value: String) {
@@ -252,15 +263,9 @@ class HomeViewModel @Inject constructor(
         val capabilities = engines[env.settings.engine].capabilities
         val loggedIn = env.login is LoginState.LoggedIn
         val picked = typed.choices ?: env.settings.lastChoices
-        val effective = when (target) {
-            is DownloadTarget.Profile ->
-                picked.copy(sections = usableSections(picked.sections, capabilities, loggedIn).ifEmpty { picked.sections })
-            // A hashtag has no end, so it always needs a limit.
-            is DownloadTarget.Hashtag ->
-                picked.copy(sections = setOf(ProfileSection.POSTS), limit = picked.limit ?: DownloadChoices.DEFAULT_LIMIT)
-            else -> picked
-        }
-        val active = queue.filter { it.status.isActive }
+        val effective = effectiveChoices(target, picked, capabilities, loggedIn)
+        val active = queue.filter { it.status.isActive || it.status == JobStatus.STOPPING }
+        val interrupted = queue.filter { it.status == JobStatus.INTERRUPTED }
         val now = clock.now()
         return HomeUiState(
             target = target,
@@ -275,7 +280,7 @@ class HomeViewModel @Inject constructor(
                     choices = effective,
                     preview = typed.lookup?.preview,
                     access = env.access,
-                    alreadyQueued = target != null && active.any { it.target.key == target.key },
+                    alreadyQueued = target != null && active.any { it.target.key == target.key && it.status.isActive },
                     queueBusy = active.isNotEmpty(),
                     online = env.online,
                     rateLimited = recent.any {
@@ -291,7 +296,9 @@ class HomeViewModel @Inject constructor(
             lastDownloadedAt = typed.lastDownloadedAt,
             current = active.firstOrNull { it.status != JobStatus.QUEUED } ?: active.firstOrNull(),
             waiting = (active.size - 1).coerceAtLeast(0),
-            recent = recent.take(RECENT_SHOWN),
+            recent = (interrupted + recent).take(RECENT_SHOWN),
+            pausedBy = env.pausedBy,
+            storageReady = env.access == StorageAccess.READY,
             loaded = true,
         )
     }

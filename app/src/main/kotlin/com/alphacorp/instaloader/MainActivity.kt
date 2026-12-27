@@ -55,9 +55,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        // Reopened from Recents, a finished task gets the intent it was first started with again.
+        if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent?.action) {
             Intent.ACTION_SEND ->
-                intent.getStringExtra(Intent.EXTRA_TEXT)?.let { viewModel.request(AppRequest.Shared(it)) }
+                // Not getStringExtra: some apps share styled text, which that would drop.
+                intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.let { viewModel.request(AppRequest.Shared(it)) }
             DownloadIntents.ACTION_OPEN_JOB -> {
                 val id = intent.getLongExtra(DownloadIntents.EXTRA_JOB_ID, NO_JOB)
                 viewModel.request(if (id == NO_JOB) AppRequest.Queue else AppRequest.Job(id))

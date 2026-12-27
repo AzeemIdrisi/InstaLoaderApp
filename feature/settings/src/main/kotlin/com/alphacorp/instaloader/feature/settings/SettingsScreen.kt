@@ -89,13 +89,13 @@ fun SettingsScreen(
         SettingsRow(
             title = stringResource(R.string.set_location),
             onClick = navigation.openSaveLocation,
-            value = if (storage.access == StorageAccess.NEEDS_ALL_FILES_ACCESS) {
+            value = if (storage.access != StorageAccess.READY) {
                 stringResource(R.string.set_access_needed)
             } else {
                 storage.display
             },
             leadingIcon = AppIcon.FolderOpen,
-            valueIsError = storage.access == StorageAccess.NEEDS_ALL_FILES_ACCESS,
+            valueIsError = storage.access != StorageAccess.READY,
         )
         SettingsRow(
             title = stringResource(R.string.set_files),

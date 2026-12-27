@@ -23,6 +23,13 @@
     <string name="dls_download_again">Download again</string>
     <string name="dls_remove">Remove from history</string>
     <string name="dls_removed">Removed. Files were not deleted.</string>
+    <string name="dls_dequeued">Removed from the queue.</string>
+    <string name="dls_queued">Added to the queue.</string>
+    <string name="dls_already_queued">Already in the queue.</string>
+    <string name="dls_paused">The queue is paused.</string>
+    <string name="dls_continue">Continue</string>
+    <string name="dls_open_login">Instagram account</string>
+    <string name="dls_save_location">Save location</string>
     <string name="dls_undo">Undo</string>
     <string name="dls_open_folder">Open folder</string>
     <string name="dls_gone">This download is no longer in the list.</string>

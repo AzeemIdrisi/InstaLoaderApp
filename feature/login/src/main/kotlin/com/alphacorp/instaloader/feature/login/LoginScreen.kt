@@ -15,6 +15,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,12 @@ import com.alphacorp.instaloader.core.designsystem.theme.Spacing
 import com.alphacorp.instaloader.core.model.LoginState
 
 @Composable
-fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel()) {
+fun LoginScreen(
+    onBack: () -> Unit,
+    /** Told whether Instagram's page needs the whole window. */
+    onFullScreen: (Boolean) -> Unit,
+    viewModel: LoginViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var askLogOut by rememberSaveable { mutableStateOf(false) }
@@ -52,8 +58,24 @@ fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel())
         if (uri != null) viewModel.importFile(uri)
     }
     val saveFailed = stringResource(R.string.login_save_failed)
-    LaunchedEffect(state.saveFailed) {
-        if (state.saveFailed) snackbar.showSnackbar(saveFailed)
+    val rejected = stringResource(R.string.login_rejected)
+    LaunchedEffect(state.saveFailed, state.rejected) {
+        if (state.saveFailed || state.rejected) {
+            snackbar.showSnackbar(if (state.rejected) rejected else saveFailed)
+            viewModel.messageShown()
+        }
+    }
+    DisposableEffect(state.webOpen) {
+        onFullScreen(state.webOpen)
+        onDispose { onFullScreen(false) }
+    }
+    val useFile: () -> Unit = {
+        try {
+            // Exported files arrive with all sorts of types, so none is ruled out here.
+            filePicker.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            // No document picker on this phone: the web login remains.
+        }
     }
 
     if (state.webOpen) {
@@ -71,14 +93,7 @@ fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel())
                 LoginState.LoggedOut -> LoggedOut(
                     busy = state.finishing,
                     onLogIn = viewModel::openWeb,
-                    onUseFile = {
-                        try {
-                            // Exported files arrive with all sorts of types, so none is ruled out here.
-                            filePicker.launch(arrayOf("*/*"))
-                        } catch (_: ActivityNotFoundException) {
-                            // No document picker on this phone: the web login remains.
-                        }
-                    },
+                    onUseFile = useFile,
                 )
                 is LoginState.LoggedIn -> Account(
                     name = login.username,
@@ -91,6 +106,8 @@ fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel())
                     expired = false,
                     onLogIn = viewModel::openWeb,
                     onLogOut = { askLogOut = true },
+                    onUseFile = useFile,
+                    busy = state.finishing,
                 )
                 is LoginState.Expired -> Account(
                     name = login.username,
@@ -99,6 +116,8 @@ fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel())
                     expired = true,
                     onLogIn = viewModel::openWeb,
                     onLogOut = { askLogOut = true },
+                    onUseFile = useFile,
+                    busy = state.finishing,
                 )
             }
         }
@@ -136,7 +155,7 @@ fun LoginScreen(onBack: () -> Unit, viewModel: LoginViewModel = hiltViewModel())
             confirmLabel = stringResource(R.string.login_choose_file),
             onConfirm = {
                 viewModel.dismissFileProblem()
-                filePicker.launch(arrayOf("*/*"))
+                useFile()
             },
             onDismiss = viewModel::dismissFileProblem,
         )
@@ -186,6 +205,8 @@ private fun Account(
     expired: Boolean,
     onLogIn: () -> Unit,
     onLogOut: () -> Unit,
+    onUseFile: () -> Unit,
+    busy: Boolean,
 ) {
     Row(
         modifier = Modifier
@@ -220,6 +241,11 @@ private fun Account(
     } else {
         SettingsRow(title = stringResource(R.string.login_switch), onClick = onLogIn)
     }
+    SettingsRow(
+        title = stringResource(if (busy) R.string.login_checking_file else R.string.login_use_file),
+        onClick = onUseFile,
+        enabled = !busy,
+    )
     SettingsRow(title = stringResource(R.string.login_out), onClick = onLogOut, destructive = true)
     NoticeRow(AppIcon.Warning, stringResource(R.string.login_risk), Modifier.padding(top = Spacing.md))
 }

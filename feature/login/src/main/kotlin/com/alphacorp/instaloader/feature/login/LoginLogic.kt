@@ -31,6 +31,21 @@ fun judgeLink(url: String): LinkVerdict {
     }
 }
 
+/**
+ * Pages on which the login is not finished even when its cookies are already set: a security check
+ * or a two-factor code still has to be answered.
+ */
+fun isUnfinished(url: String): Boolean {
+    val path = try {
+        URI(url).path.orEmpty()
+    } catch (_: URISyntaxException) {
+        return true
+    }
+    return UNFINISHED_PATHS.any { path.startsWith(it) }
+}
+
+private val UNFINISHED_PATHS = listOf("/accounts/login", "/accounts/suspended", "/challenge", "/auth_platform", "/consent")
+
 /** Reads the `a=1; b=2` text of a cookie store. Null until the page holds a finished login. */
 fun sessionFromCookieHeader(header: String?): Session? {
     val cookies = header.orEmpty().split(';').mapNotNull { part ->

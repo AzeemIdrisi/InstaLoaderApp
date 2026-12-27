@@ -36,4 +36,14 @@ class LoginLogicTest {
         assertEquals("5", session.userId)
         assertEquals("5%3Ax%3D=", session.cookies.single { it.name == "sessionid" }.value)
     }
+
+    @Test
+    fun `a login is not finished while Instagram still asks something`() {
+        listOf("accounts/login/two_factor?next=%2F", "challenge/action/AX/", "auth_platform/codeentry/").forEach {
+            assertEquals(it, true, isUnfinished(INSTAGRAM_URL + it))
+        }
+        listOf("", "accounts/onetap/?next=%2F", "natgeo/").forEach {
+            assertEquals(it, false, isUnfinished(INSTAGRAM_URL + it))
+        }
+    }
 }

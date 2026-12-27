@@ -77,9 +77,12 @@
     <string name="set_default_folder_note">Default. No extra permission needed on Android 10 and newer.</string>
     <string name="set_other_folder">Another folder</string>
     <string name="set_other_folder_note">Android will ask for access to all files.</string>
+    <string name="set_other_folder_note_old">Android will ask for storage access.</string>
+    <string name="set_other_folder_android_10">Not possible on Android 10.</string>
+    <string name="set_write_title">Storage access is needed.</string>
     <string name="set_no_picker">This phone has no folder picker.</string>
     <string name="set_access_title">Access to all files is needed.</string>
-    <string name="set_access_body">Downloads to this folder will fail until you allow it.</string>
+    <string name="set_access_body">Downloads will fail until you allow it.</string>
     <string name="set_allow_access">Allow access</string>
     <string name="set_low_space">Low storage. Large downloads may fail.</string>
     <string name="set_folders">Folders</string>

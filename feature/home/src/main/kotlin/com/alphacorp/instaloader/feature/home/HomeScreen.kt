@@ -1,7 +1,12 @@
 package com.alphacorp.instaloader.feature.home
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -20,8 +25,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
@@ -106,8 +114,15 @@ fun HomeScreen(
         if (granted) {
             viewModel.download()
         } else {
-            // After a second refusal Android stops asking, so the app's settings page is the way.
-            scope.launch { snackbar.showSnackbar(resources.getString(R.string.home_storage_denied)) }
+            scope.launch {
+                // After a second refusal Android stops asking, so the app's settings page is the way.
+                val result = snackbar.showSnackbar(
+                    message = resources.getString(R.string.home_storage_denied),
+                    actionLabel = resources.getString(R.string.home_open_settings),
+                    duration = SnackbarDuration.Long,
+                )
+                if (result == SnackbarResult.ActionPerformed) context.openAppSettings()
+            }
         }
     }
     val notificationPermission =
@@ -115,9 +130,11 @@ fun HomeScreen(
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshAccess()
-        clipboard.refresh()
         onPauseOrDispose {}
     }
+    // Android only shows the clipboard to the window that has the focus, which comes after resuming.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { if (focused) clipboard.refresh() }
 
     LaunchedEffect(sharedText) {
         if (sharedText != null) {
@@ -167,7 +184,7 @@ fun HomeScreen(
         when (step) {
             JobStep.RESUME, JobStep.RETRY -> viewModel.resume(job.id)
             JobStep.RETRY_FAILED -> viewModel.retryFailed(job)
-            JobStep.LOG_IN -> navigation.openLogin()
+            JobStep.LOG_IN, JobStep.CONFIRM_ACCOUNT -> navigation.openLogin()
             JobStep.CHANGE_ENGINE -> navigation.openEngine(job.target.type)
             JobStep.OPEN_STORAGE -> navigation.openSaveLocation()
             JobStep.OPEN_ADVANCED -> navigation.openAdvanced()
@@ -253,8 +270,12 @@ fun HomeScreen(
                 if (current != null) {
                     NowCard(
                         name = jobName(current),
-                        statusLine = jobStatusLine(current),
-                        fraction = current.counts.fraction,
+                        statusLine = if (state.pausedBy != null) {
+                            stringResource(R.string.home_paused)
+                        } else {
+                            jobStatusLine(current)
+                        },
+                        fraction = current.counts.fraction.takeIf { current.status == JobStatus.RUNNING },
                         onCancel = { viewModel.cancel(current.id) },
                         onClick = navigation.openQueue,
                         modifier = Modifier
@@ -266,6 +287,7 @@ fun HomeScreen(
                             null
                         },
                         showProgress = current.status != JobStatus.QUEUED,
+                        cancelEnabled = current.status != JobStatus.STOPPING,
                     )
                 }
             }
@@ -449,10 +471,20 @@ private fun HomeMessageBlock(message: HomeMessage, state: HomeUiState, modifier:
     MessageBlock(icon = icon, title = title, body = body, modifier = modifier)
 }
 
+private fun Context.openAppSettings() {
+    try {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+    } catch (_: ActivityNotFoundException) {
+        // Every Android has this page; nothing sensible is left to offer without it.
+    }
+}
+
 /** Asks once, right after the first download, and never again. */
-private fun shouldAskForNotifications(context: android.content.Context): Boolean {
+private fun shouldAskForNotifications(context: Context): Boolean {
     if (NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
-    val prefs = context.getSharedPreferences("home", android.content.Context.MODE_PRIVATE)
+    val prefs = context.getSharedPreferences("home", Context.MODE_PRIVATE)
     if (prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) return false
     prefs.edit { putBoolean(KEY_ASKED_NOTIFICATIONS, true) }
     return true

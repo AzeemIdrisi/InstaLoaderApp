@@ -9,7 +9,9 @@
     <string name="home_empty">Your downloads will show up here.</string>
     <string name="home_tip">Tip: you can also share a post from Instagram straight to this app.</string>
     <string name="home_nothing_to_paste">Nothing to paste. Copy a link in Instagram first.</string>
-    <string name="home_storage_denied">Without storage access, files can\'t be saved. You can allow it in the phone\'s app settings.</string>
+    <string name="home_storage_denied">Without storage access, files can\'t be saved. </string>
+    <string name="home_open_settings">Open settings</string>
+    <string name="home_paused">Paused. Tap to see why.</string>
     <plurals name="home_more_waiting">
         <item quantity="one">%1$d more waiting</item>
         <item quantity="other">%1$d more waiting</item>

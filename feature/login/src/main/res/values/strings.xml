@@ -19,6 +19,7 @@
     <string name="login_out">Log out</string>
     <string name="login_out_title">Log out?</string>
     <string name="login_out_body">Your saved login is deleted from this phone. It does not log you out of Instagram elsewhere. Downloaded files are kept.</string>
+    <string name="login_rejected">Instagram did not accept this login. Try again.</string>
     <string name="login_save_failed">The login couldn\'t be saved on this phone. Try again.</string>
     <string name="login_choose_file">Choose another file</string>
     <string name="login_file_unreadable_title">Can\'t read this file</string>
