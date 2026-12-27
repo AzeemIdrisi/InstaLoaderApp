@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -168,6 +169,7 @@ fun DownloadsScreen(
             PrimaryTabRow(selectedTabIndex = pager.currentPage) {
                 DownloadsTab.entries.forEach { tab ->
                     Tab(
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         selected = pager.currentPage == tab.ordinal,
                         onClick = { scope.launch { pager.animateScrollToPage(tab.ordinal) } },
                         text = {

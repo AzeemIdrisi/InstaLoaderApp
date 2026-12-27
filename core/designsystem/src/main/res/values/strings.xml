@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ds_brand" translatable="false">InstaLoaderApp</string>
+
     <!-- Shared controls -->
     <string name="ds_back">Back</string>
     <string name="ds_cancel">Cancel</string>

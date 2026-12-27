@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +82,30 @@ fun AppTopBar(
         navigationIcon = { if (onBack != null) AppIconButton(backIcon, backLabel, onBack) },
         actions = actions,
         scrollBehavior = scrollBehavior,
+    )
+}
+
+/** Top bar of the first screen: the app's mark and name. */
+@Composable
+fun BrandTopBar(modifier: Modifier = Modifier) {
+    TopAppBar(
+        title = {
+            Row(
+                modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                    Icon(
+                        painter = painterResource(R.drawable.ds_logo),
+                        contentDescription = null,
+                        modifier = Modifier.padding(Spacing.xs).size(Sizes.icon),
+                    )
+                }
+                Text(text = stringResource(R.string.ds_brand), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        modifier = modifier,
     )
 }
 

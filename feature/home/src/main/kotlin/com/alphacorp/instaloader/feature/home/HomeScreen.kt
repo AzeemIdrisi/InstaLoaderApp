@@ -51,7 +51,7 @@ import androidx.core.content.edit
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alphacorp.instaloader.core.designsystem.component.AppTopBar
+import com.alphacorp.instaloader.core.designsystem.component.BrandTopBar
 import com.alphacorp.instaloader.core.designsystem.component.ChoicesRow
 import com.alphacorp.instaloader.core.designsystem.component.JobRow
 import com.alphacorp.instaloader.core.designsystem.component.JobStep
@@ -204,7 +204,7 @@ fun HomeScreen(
     }
 
     Scaffold(
-        topBar = { AppTopBar(stringResource(R.string.home_title)) },
+        topBar = { BrandTopBar() },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (pinButton) {
@@ -220,6 +220,14 @@ fun HomeScreen(
         },
     ) { padding ->
         ScreenColumn(contentPadding = padding, scrollState = rememberScrollState()) {
+            Text(
+                text = stringResource(R.string.home_title),
+                modifier = Modifier
+                    .padding(horizontal = screenMargin())
+                    .padding(top = Spacing.xs, bottom = Spacing.sm),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge,
+            )
             LinkField(
                 value = viewModel.input,
                 onValueChange = viewModel::onInputChange,
@@ -373,7 +381,8 @@ private fun primaryIcon(action: HomeAction): AppIcon? = when (action) {
 private fun targetSupporting(target: DownloadTarget, state: HomeUiState): String? {
     val lastDownload = state.lastDownloadedAt
     if (lastDownload != null) return stringResource(R.string.home_downloaded_before, shortTime(lastDownload))
-    if (state.lookup == Lookup.FAILED) return stringResource(R.string.home_no_preview)
+    // Not next to a message that says the opposite.
+    if (state.lookup == Lookup.FAILED && state.decision.message == null) return stringResource(R.string.home_no_preview)
     if (state.lookup == Lookup.LOADING && target is DownloadTarget.Link) return null
     val preview = state.preview
     val type = stringResource(typeName(target.type))
