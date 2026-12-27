@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared controls -->
+    <string name="ds_back">Back</string>
+    <string name="ds_cancel">Cancel</string>
+    <string name="ds_save">Save</string>
+    <string name="ds_clear">Clear</string>
+    <string name="ds_more_options">More options</string>
+    <string name="ds_cancel_download">Cancel download</string>
+    <string name="ds_loading">Loading</string>
+    <string name="ds_link_field_label">Instagram link, username or hashtag</string>
+    <string name="ds_checking_link">Checking link…</string>
+    <!-- TalkBack text of a navigation item with a badge: "Downloads, 3 in progress" -->
+    <string name="ds_nav_in_progress">%1$s, %2$d in progress</string>
+
+    <!-- Names of downloads. %1$s is "@username" -->
+    <string name="ds_name_user">\@%1$s</string>
+    <string name="ds_name_hashtag">#%1$s</string>
+    <string name="ds_name_post">Post</string>
+    <string name="ds_name_post_by">Post by %1$s</string>
+    <string name="ds_name_reel">Reel</string>
+    <string name="ds_name_reel_by">Reel by %1$s</string>
+    <string name="ds_name_story_by">Story by %1$s</string>
+    <string name="ds_name_highlight">Highlight</string>
+    <string name="ds_name_highlight_by">Highlight by %1$s</string>
+    <string name="ds_name_highlight_titled">Highlight: %1$s</string>
+    <string name="ds_name_link">Instagram link</string>
+    <string name="ds_name_link_by">Instagram link from %1$s</string>
+
+    <!-- Status sentences -->
+    <string name="ds_status_up_next">Up next</string>
+    <string name="ds_status_waiting_connection">Waiting for connection</string>
+    <string name="ds_status_starting">Starting…</string>
+    <string name="ds_status_saving">Saving files…</string>
+    <string name="ds_status_nothing_new">Nothing new to download</string>
+    <string name="ds_status_partly_saved">%1$d of %2$d saved · %3$d failed</string>
+    <string name="ds_status_interrupted">Interrupted</string>
+    <string name="ds_status_interrupted_at">Interrupted at %1$d of %2$d</string>
+    <string name="ds_status_cancelled">Cancelled</string>
+    <plurals name="ds_status_waiting_ahead">
+        <item quantity="one">Waiting · %1$d ahead</item>
+        <item quantity="other">Waiting · %1$d ahead</item>
+    </plurals>
+    <!-- Quantity follows the total -->
+    <plurals name="ds_status_progress_of">
+        <item quantity="one">%1$d of %2$d file</item>
+        <item quantity="other">%1$d of %2$d files</item>
+    </plurals>
+    <plurals name="ds_status_progress">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="ds_status_saved">
+        <item quantity="one">Saved %1$d file</item>
+        <item quantity="other">Saved %1$d files</item>
+    </plurals>
+    <plurals name="ds_status_saved_with_problems">
+        <item quantity="one">Saved %1$d file, with some problems</item>
+        <item quantity="other">Saved %1$d files, with some problems</item>
+    </plurals>
+    <plurals name="ds_status_all_skipped">
+        <item quantity="one">Nothing new. %1$d file was already saved.</item>
+        <item quantity="other">Nothing new. All %1$d files were already saved.</item>
+    </plurals>
+    <plurals name="ds_status_interrupted_after">
+        <item quantity="one">Interrupted after %1$d file</item>
+        <item quantity="other">Interrupted after %1$d files</item>
+    </plurals>
+    <plurals name="ds_status_cancelled_kept">
+        <item quantity="one">Cancelled · %1$d file kept</item>
+        <item quantity="other">Cancelled · %1$d files kept</item>
+    </plurals>
+
+    <!-- Error sentences -->
+    <string name="ds_error_login_required">Log in to download this.</string>
+    <string name="ds_error_login_expired">Your Instagram login has expired.</string>
+    <string name="ds_error_checkpoint">Instagram wants you to confirm this account.</string>
+    <string name="ds_error_private">This account is private.</string>
+    <string name="ds_error_rate_limited">Instagram is limiting requests. Try again in a few minutes.</string>
+    <string name="ds_error_network">The connection was lost.</string>
+    <string name="ds_error_not_found">Not found. It may have been removed.</string>
+    <string name="ds_error_unsupported">This engine can\'t download this.</string>
+    <!-- %1$s is an engine name such as "gallery-dl" -->
+    <string name="ds_error_unsupported_by">%1$s can\'t download this.</string>
+    <string name="ds_error_invalid_filter">The filter in Settings isn\'t valid.</string>
+    <string name="ds_error_engine_start_failed">The download engine didn\'t start.</string>
+    <string name="ds_error_storage_full">Not enough storage space.</string>
+    <string name="ds_error_folder_unavailable">Can\'t save to the download folder.</string>
+    <!-- %1$s is a folder path -->
+    <string name="ds_error_folder_unavailable_at">Can\'t save to %1$s.</string>
+    <string name="ds_error_unknown">Something went wrong.</string>
+
+    <!-- Recovery actions -->
+    <string name="ds_action_log_in">Log in</string>
+    <string name="ds_action_log_in_again">Log in again</string>
+    <string name="ds_action_open_login">Open Instagram login</string>
+    <string name="ds_action_change_engine">Change engine</string>
+    <string name="ds_action_retry">Retry</string>
+    <string name="ds_action_resume">Resume</string>
+    <string name="ds_action_allow_access">Allow access</string>
+    <string name="ds_action_open_settings">Open settings</string>
+</resources>

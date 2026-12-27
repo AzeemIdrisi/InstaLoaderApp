@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dl_channel_progress">Download progress</string>
+    <string name="dl_channel_results">Download results</string>
+    <string name="dl_public_in_progress">Download in progress</string>
+    <string name="dl_public_finished">Download finished</string>
+    <string name="dl_starting">Starting download</string>
+    <string name="dl_action_cancel">Cancel</string>
+    <plurals name="dl_more_waiting">
+        <item quantity="one">%d more waiting</item>
+        <item quantity="other">%d more waiting</item>
+    </plurals>
+</resources>

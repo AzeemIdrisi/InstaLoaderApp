@@ -1,2 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Android 13 and below. -->
+        <service
+            android:name="com.alphacorp.instaloader.downloadservice.QueueForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Android 14 and above: user-initiated data transfer job. -->
+        <service
+            android:name="com.alphacorp.instaloader.downloadservice.QueueJobService"
+            android:enabled="@bool/dl_job_service_enabled"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name="com.alphacorp.instaloader.downloadservice.DownloadActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

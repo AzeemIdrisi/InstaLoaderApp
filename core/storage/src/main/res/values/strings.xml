@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_label_internal">Internal storage</string>
+    <string name="storage_label_downloads">Downloads</string>
+    <string name="storage_label_sd_card">SD card</string>
+    <string name="storage_label_other_folder">This folder</string>
+
+    <string name="storage_error_write_permission">Storage permission has not been granted.</string>
+    <string name="storage_error_all_files_access">All files access has not been granted for the chosen folder.</string>
+    <string name="storage_error_create_folder">The folder %1$s could not be created.</string>
+    <string name="storage_error_not_writable">The folder %1$s cannot be written to.</string>
+    <string name="storage_error_staging">Temporary storage for the download is not available.</string>
+    <string name="storage_error_file_missing">The downloaded file %1$s is missing.</string>
+    <string name="storage_error_outside_work_dir">The file %1$s is outside the download folder.</string>
+    <string name="storage_error_save_failed">The file %1$s could not be saved to %2$s. %3$s</string>
+</resources>
