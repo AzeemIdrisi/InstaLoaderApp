@@ -154,6 +154,16 @@ class MediaStoreDownloadStorage @Inject constructor(
         }
     }
 
+    override suspend fun sweepStale() {
+        withContext(io) {
+            // Job folders are named after their numeric id; anything else is not ours to delete.
+            stagingRoots()
+                .flatMap { root -> root.listFiles().orEmpty().toList() }
+                .filter { it.isDirectory && it.name.toLongOrNull() != null }
+                .forEach { it.deleteRecursively() }
+        }
+    }
+
     override suspend fun exists(ref: String): Boolean = withContext(io) {
         when {
             ref.isBlank() -> false

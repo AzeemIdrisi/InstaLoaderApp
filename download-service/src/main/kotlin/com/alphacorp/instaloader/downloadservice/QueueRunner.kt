@@ -119,6 +119,7 @@ class QueueRunner @Inject constructor(
     private suspend fun recoverOrphansLocked() {
         if (orphansRecovered) return
         jobs.markOrphansInterrupted()
+        quietly("remove old work folders") { storage.sweepStale() }
         orphansRecovered = true
     }
 

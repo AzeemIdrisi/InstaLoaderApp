@@ -3,5 +3,7 @@ plugins {
 }
 
 dependencies {
-    implementation(project(":engine:api"))
+    implementation(project(":core:python"))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
 }

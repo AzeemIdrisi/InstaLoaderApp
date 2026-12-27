@@ -43,32 +43,32 @@
     </plurals>
     <!-- Quantity follows the total -->
     <plurals name="ds_status_progress_of">
-        <item quantity="one">%1$d of %2$d file</item>
-        <item quantity="other">%1$d of %2$d files</item>
+        <item quantity="one">%1$d of %2$d item</item>
+        <item quantity="other">%1$d of %2$d items</item>
     </plurals>
     <plurals name="ds_status_progress">
-        <item quantity="one">%1$d file</item>
-        <item quantity="other">%1$d files</item>
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
     </plurals>
     <plurals name="ds_status_saved">
-        <item quantity="one">Saved %1$d file</item>
-        <item quantity="other">Saved %1$d files</item>
+        <item quantity="one">Saved %1$d item</item>
+        <item quantity="other">Saved %1$d items</item>
     </plurals>
     <plurals name="ds_status_saved_with_problems">
-        <item quantity="one">Saved %1$d file, with some problems</item>
-        <item quantity="other">Saved %1$d files, with some problems</item>
+        <item quantity="one">Saved %1$d item, with some problems</item>
+        <item quantity="other">Saved %1$d items, with some problems</item>
     </plurals>
     <plurals name="ds_status_all_skipped">
-        <item quantity="one">Nothing new. %1$d file was already saved.</item>
-        <item quantity="other">Nothing new. All %1$d files were already saved.</item>
+        <item quantity="one">Nothing new. %1$d item was already saved.</item>
+        <item quantity="other">Nothing new. All %1$d items were already saved.</item>
     </plurals>
     <plurals name="ds_status_interrupted_after">
-        <item quantity="one">Interrupted after %1$d file</item>
-        <item quantity="other">Interrupted after %1$d files</item>
+        <item quantity="one">Interrupted after %1$d item</item>
+        <item quantity="other">Interrupted after %1$d items</item>
     </plurals>
     <plurals name="ds_status_cancelled_kept">
-        <item quantity="one">Cancelled · %1$d file kept</item>
-        <item quantity="other">Cancelled · %1$d files kept</item>
+        <item quantity="one">Cancelled · %1$d item kept</item>
+        <item quantity="other">Cancelled · %1$d items kept</item>
     </plurals>
 
     <!-- Error sentences -->
@@ -97,6 +97,11 @@
     <string name="ds_action_change_engine">Change engine</string>
     <string name="ds_action_retry">Retry</string>
     <string name="ds_action_resume">Resume</string>
+    <string name="ds_action_retry_failed">Retry failed</string>
+    <string name="ds_open_details">Open details</string>
+    <string name="ds_remove_from_queue">Remove from queue</string>
+    <!-- "Saved 48 items · 10:32" -->
+    <string name="ds_line_with_time">%1$s · %2$s</string>
     <string name="ds_action_allow_access">Allow access</string>
     <string name="ds_action_open_settings">Open settings</string>
 </resources>

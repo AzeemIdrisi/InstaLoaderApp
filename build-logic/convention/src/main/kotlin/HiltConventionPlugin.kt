@@ -11,6 +11,8 @@ class HiltConventionPlugin : Plugin<Project> {
         dependencies {
             "implementation"(libs.lib("hilt-android"))
             "ksp"(libs.lib("hilt-compiler"))
+            // Hilt ships a reader for older Kotlin metadata; it must match our Kotlin version.
+            "ksp"(libs.lib("kotlin-metadata-jvm"))
         }
     }
 }

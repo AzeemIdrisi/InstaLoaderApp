@@ -67,6 +67,9 @@ interface DownloadStorage {
     /** Removes the working directory of a finished or abandoned job. */
     suspend fun cleanUp(location: OutputLocation)
 
+    /** Removes working directories left behind by a dead process. Only call while no job runs. */
+    suspend fun sweepStale() {}
+
     /** True when the file behind [ref] still exists. */
     suspend fun exists(ref: String): Boolean
 
