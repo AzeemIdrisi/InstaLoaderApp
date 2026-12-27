@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import re
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -27,6 +28,8 @@ MANIFEST_FILE = "overlay.json"
 
 #: wire name -> overlay directory that install() put on sys.path in this process.
 _loaded: Dict[str, str] = {}
+#: Directory given to install().
+_engines_dir: Optional[str] = None
 
 
 def _read_pointer(engine_dir: str) -> Optional[str]:
@@ -58,15 +61,19 @@ def overlay_path(engines_dir: str, wire_name: str) -> Optional[str]:
     return path
 
 
-def _version_tuple(version: str) -> Optional[Tuple[int, ...]]:
-    """Release segments of a final version, or None when it is anything more complicated."""
-    parts = version.split(".")
+def _version_tuple(version: str) -> Optional[Tuple[Tuple[int, ...], int]]:
+    """(release segments, post-release number) of a final version, or None for anything else."""
+    release, post = version, 0
+    match = re.fullmatch(r"(.+?)\.post(\d+)", version)
+    if match:
+        release, post = match[1], int(match[2]) + 1
+    parts = release.split(".")
     if not all(part.isascii() and part.isdigit() for part in parts):
         return None
     numbers = [int(part) for part in parts]
     while numbers and numbers[-1] == 0:
         numbers.pop()
-    return tuple(numbers)
+    return tuple(numbers), post
 
 
 def _built_in_version(wire_name: str) -> Optional[str]:
@@ -93,6 +100,8 @@ def install(engines_dir: str) -> List[str]:
     An overlay that is not newer than the copy in the app is switched off by removing its
     pointer; the Kotlin side deletes the files later.
     """
+    global _engines_dir
+    _engines_dir = engines_dir
     built_in = {name: _built_in_version(name) for name in KNOWN_ENGINES} if os.path.isdir(engines_dir) else {}
     loaded: List[str] = []
     for wire_name in KNOWN_ENGINES:
@@ -176,7 +185,11 @@ def verify(engines_dir: str, wire_name: str) -> bool:
     try:
         importlib.import_module(wire_name)
         if adapter:
-            importlib.import_module(adapter)
+            module = importlib.import_module(adapter)
+            # The adapters import the engine inside functions, so importing them proves little.
+            check = getattr(module, "self_check", None)
+            if check is not None:
+                check()
         return True
     except ModuleNotFoundError as exc:
         # A missing adapter is a fault of the app, not of the downloaded package.
@@ -186,6 +199,23 @@ def verify(engines_dir: str, wire_name: str) -> bool:
         pass
     mark_bad(engines_dir, wire_name)
     return False
+
+
+def report_failure(wire_name: str, exc: BaseException) -> None:
+    """Called when a job failed. Drops an overlay whose code does not match its adapter, so the next
+    job runs on the built-in copy. Other errors come from Instagram and say nothing about it."""
+    if _engines_dir is None or wire_name not in _loaded:
+        return
+    seen = 0
+    current: Optional[BaseException] = exc
+    while current is not None and seen < 10:
+        mismatch = isinstance(current, ImportError) or (
+            isinstance(current, AttributeError) and str(current).startswith(("module '", "type object '")))
+        if mismatch:
+            mark_bad(_engines_dir, wire_name)
+            return
+        current = current.__cause__ or current.__context__
+        seen += 1
 
 
 def is_overlay(wire_name: str) -> bool:

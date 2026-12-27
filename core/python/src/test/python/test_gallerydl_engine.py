@@ -280,5 +280,41 @@ class ConfigTest(unittest.TestCase):
         self.assertIs(False, videos(videos=False))
 
 
+class DownloadStateTest(unittest.TestCase):
+    def setUp(self):
+        import json
+        import threading
+        self.events = []
+        self.job = common.Job(lambda text: self.events.append(json.loads(text)), threading.Event())
+        request = {"target": {"type": "profile", "username": "nasa"}, "options": {}, "choices": {},
+                   "session": {"cookies": [{"name": "sessionid", "value": "x"}]}}
+        log = type("Log", (), {"messages": [], "private": False})()
+        self.download = engine._Download(request, self.job, ["reels", "stories"], log)
+        self.download.enter_section("reels")
+
+    def test_a_missing_reel_does_not_end_the_listing(self):
+        def broken(_code):
+            raise TypeError("'NoneType' object is not subscriptable")
+
+        self.assertEqual((), self.download._look_up_post(broken, "AAAAA"))
+        self.assertEqual((), self.download._look_up_post(lambda _code: [], "BBBBB"))
+        self.assertEqual([{"code": "CCCCC"}], self.download._look_up_post(lambda _c: [{"code": "CCCCC"}], "CCCCC"))
+        self.assertEqual(["AAAAA", "BBBBB"], [e["problem"]["item"] for e in self.events if e["type"] == "problem"])
+
+    def test_a_rate_limit_or_a_run_of_failures_ends_it(self):
+        def limited(_code):
+            raise common.EngineError(common.RATE_LIMITED)
+
+        with self.assertRaises(engine._Abort):
+            self.download._look_up_post(limited, "AAAAA")
+        self.download._lookups_failed = 0
+        with self.assertRaises(engine._Abort):
+            for _ in range(5):
+                self.download._look_up_post(lambda _code: [], "AAAAA")
+
+    def test_names_are_taken_by_time(self):
+        taken = lambda code, date: self.download.name_taken({"date": date, "post_shortcode": code}, code)  # noqa: E731
+        self.assertEqual([False, False, True, False], [taken("A", 1), taken("A", 1), taken("B", 1), taken("B", 2)])
+
 if __name__ == "__main__":
     unittest.main()

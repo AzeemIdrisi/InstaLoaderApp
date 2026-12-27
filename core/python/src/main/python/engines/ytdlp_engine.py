@@ -502,7 +502,7 @@ class _Downloader:
                 text_path = os.path.join(folder, stem + ".txt")
                 os.replace(path, text_path)
                 path = text_path
-            self._job.file_saved(path, self._media_id)
+            self._job.side_file_saved(path, self._media_id)
 
 
 # -- entry points ------------------------------------------------------------
@@ -563,9 +563,9 @@ def run(request: Dict[str, Any], job: common.Job) -> None:
 
 def _run_post(downloader: _Downloader, request: Dict[str, Any], job: common.Job, kind: Optional[str],
               result: Dict[str, Any], owner: Optional[str], known: Set[str]) -> None:
-    since = request["choices"].get("since_epoch_day")
+    # The user picked this very post, so the date chosen for profiles does not apply.
     items = plan_items("post", result)
-    wanted = [i for i in items if not is_unwanted(i, known, since)]
+    wanted = [i for i in items if not is_unwanted(i, known, None)]
     videos = [i for i in wanted if i.has_video]
     # Photos next to a video are reported so the user knows the post is not complete, unless they
     # asked for videos only.
@@ -603,15 +603,14 @@ def _run_post(downloader: _Downloader, request: Dict[str, Any], job: common.Job,
 
 def _run_story(downloader: _Downloader, request: Dict[str, Any], job: common.Job, result: Dict[str, Any],
                owner: Optional[str], known: Set[str]) -> None:
-    choices = request["choices"]
     # yt-dlp leaves photo stories out of the list, so they cannot be counted or reported.
-    items = newest([i for i in plan_items("story", result) if i.has_video], choices.get("limit"))
+    items = newest([i for i in plan_items("story", result) if i.has_video], None)
     job.started("story", owner, None, len(items))
     if not items:
         raise common.EngineError(common.UNSUPPORTED, NO_VIDEO_STORY)
     for item in items:
         job.check_cancelled()
-        if is_unwanted(item, known, choices.get("since_epoch_day")):
+        if is_unwanted(item, known, None):
             job.item_skipped()
             continue
         try:
@@ -654,3 +653,18 @@ def resolve(target: Dict[str, Any], session: Optional[Dict[str, Any]]) -> Option
 def version() -> str:
     from yt_dlp.version import __version__
     return __version__
+
+
+def self_check() -> None:
+    """Touch everything this adapter uses from the package, so that an incompatible update is found
+    before a download needs it. Raises when something is missing."""
+    youtube_dl, _ = _load_yt_dlp()
+    from yt_dlp.extractor import instagram
+
+    for name in ("InstagramIE", "InstagramStoryIE"):
+        getattr(instagram, name)
+    params = build_params(_Logger(), None, "", _RESOLVE_TIMEOUT_SECONDS, 1)
+    params["outtmpl"] = {"default": "%(id)s.%(ext)s"}
+    with youtube_dl(params) as ydl:
+        for name in ("extract_info", "process_ie_result", "sanitize_info"):
+            getattr(ydl, name)

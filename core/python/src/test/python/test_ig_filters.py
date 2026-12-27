@@ -27,6 +27,13 @@ def post(**values):
     return SimpleNamespace(**{**defaults, **values})
 
 
+class MissingCaptionTest(unittest.TestCase):
+    def test_a_post_without_caption_counts_as_an_empty_one(self):
+        matches = ig_filters.compile_filter("'ad' not in caption", FakePost)
+        self.assertTrue(matches(post(caption=None)))
+        self.assertFalse(matches(post(caption="an ad")))
+
+
 class ValidationTest(unittest.TestCase):
     def check(self, expression):
         return ig_filters.validate(expression, FakePost)

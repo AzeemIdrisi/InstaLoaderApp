@@ -278,6 +278,11 @@ class RunTest(unittest.TestCase):
         self.assertEqual(os.path.join(self.temp.name, "alice"), os.path.dirname(file["path"]))
         self.assertEqual({"saved": 1, "skipped": 0, "failed": 0, "total": 1}, self.of_type("finished")[0]["counts"])
 
+    def test_date_and_limit_for_profiles_do_not_apply_to_a_single_post(self):
+        FakeYdl.pages = {self.POST_URL: post(**{**VIDEO, "timestamp": 1})}
+        self.run_engine(self.POST, since=20000, limit=1)
+        self.assertEqual(1, self.of_type("finished")[0]["counts"]["saved"])
+
     def test_photo_post_is_unsupported(self):
         FakeYdl.pages = {self.POST_URL: post(formats=[])}
         with self.assertRaises(common.EngineError) as caught:
@@ -365,6 +370,8 @@ class RunTest(unittest.TestCase):
         FakeYdl.pages = {self.POST_URL: post(formats=formats)}
         self.run_engine(self.POST, metadata=True, captions=True)
         names = [os.path.basename(e["path"]) for e in self.of_type("file")]
+        self.assertEqual(["ABCDE12345", "ABCDE12345#caption", "ABCDE12345#data"],
+                         [e["media_id"] for e in self.of_type("file")])
         self.assertEqual(["ABCDE12345.mp4", "ABCDE12345.txt", "ABCDE12345.info.json"], names)
         text = Path(self.temp.name, "alice", "ABCDE12345.info.json").read_text(encoding="utf-8")
         self.assertNotIn("secret", text)

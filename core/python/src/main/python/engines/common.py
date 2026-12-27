@@ -49,6 +49,10 @@ Events (one JSON object per emit call, "type" discriminates):
 Media ids must be stable for the same media across runs and engines where possible: use
 the post shortcode, with "_<n>" appended for the n-th item of a carousel (1-based), the
 numeric story item id for stories and highlights, and "profile_pic" for the avatar.
+
+A media id says "this photo or video is saved", and later runs skip it. Files that merely
+accompany it (captions, metadata, comments, video covers) go through Job.side_file_saved(), which
+gives them an id of their own, "<media id>#<kind>". Report the media first.
 """
 
 from __future__ import annotations
@@ -76,6 +80,9 @@ UNKNOWN = "unknown"
 
 #: Codes that end the whole job as soon as they are seen for one item.
 FATAL_CODES = frozenset({LOGIN_REQUIRED, LOGIN_EXPIRED, CHECKPOINT, RATE_LIMITED, STORAGE_FULL, FOLDER_UNAVAILABLE})
+
+#: Separates a media id from the kind of a file that accompanies it. No Instagram id contains it.
+SIDE_FILE_MARK = "#"
 
 PHOTO = "photo"
 VIDEO = "video"
@@ -174,6 +181,17 @@ class Job:
             "bytes": size,
         })
 
+    def side_file_saved(self, path: str, media_id: str) -> None:
+        """Report a file that accompanies `media_id` without being the media itself."""
+        lower = path.lower()
+        if lower.endswith(".txt"):
+            kind = "caption"
+        elif media_type_for(path) == PHOTO:
+            kind = "cover"
+        else:
+            kind = "data"
+        self.file_saved(path, f"{media_id}{SIDE_FILE_MARK}{kind}")
+
     def item_saved(self) -> None:
         """One post/story/item finished with at least one new file."""
         self.saved += 1
@@ -184,12 +202,15 @@ class Job:
         self.skipped += 1
         self.progress()
 
-    def item_failed(self, item: str, code: str, detail: str = "") -> None:
-        """One item could not be saved; the job continues unless the code is fatal."""
+    def item_failed(self, item: str, code: str, detail: str = "", fatal: bool = True) -> None:
+        """One item could not be saved; the job continues unless the code is fatal.
+
+        Pass fatal=False when the code is known to concern this item only.
+        """
         self.failed += 1
         self._send({"type": "problem", "problem": {"item": item, "code": code, "detail": detail[:500]}})
         self.progress()
-        if code in FATAL_CODES:
+        if fatal and code in FATAL_CODES:
             raise EngineError(code, detail)
 
     def finished(self) -> None:

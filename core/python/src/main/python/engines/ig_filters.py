@@ -90,6 +90,9 @@ class _NaiveDates:
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._item, name)
+        if value is None and name == "caption":
+            # Otherwise `"ad" not in caption` would reject every post without a caption.
+            return ""
         if isinstance(value, datetime.datetime) and value.tzinfo is not None:
             return value.replace(tzinfo=None)
         return value

@@ -232,6 +232,8 @@ _FIELDS = {
     "shortcode": "post_shortcode",
     "mediaid": "post_id",
 }
+#: This many posts in a row that cannot be looked up mean that something else is wrong.
+_MAX_FAILED_LOOKUPS = 5
 _UNIQUE_FIELDS = frozenset({"post_shortcode", "post_id"})
 
 
@@ -276,7 +278,12 @@ def filename_format(template: str) -> Dict[str, str]:
     base = (_translate_template(cleaned) if cleaned else None) or _translate_template(DEFAULT_FILE_TEMPLATE)
     # In a story the post fields describe the whole reel; the item has its own.
     story = base.replace("{post_shortcode}", "{shortcode}").replace("{post_id}", "{media_id}")
+    # Two posts can share a time, which is all the default name holds. app_name_taken is set by the
+    # job for the second one.
     return {
+        "app_name_taken and type in ('story', 'highlight')": story + "_{media_id}.{extension}",
+        "app_name_taken and (count > 1 or num > 1)": base + "_{post_shortcode}_{num}.{extension}",
+        "app_name_taken": base + "_{post_shortcode}.{extension}",
         "type in ('story', 'highlight') and count > 1": story + "_{num}.{extension}",
         "type in ('story', 'highlight')": story + ".{extension}",
         "count > 1 or num > 1": base + "_{num}.{extension}",
@@ -494,6 +501,9 @@ def config_values(request: Dict[str, Any], include: List[str]) -> List[Tuple[Tup
         # 0 makes the downloader report a 429 at once; it would otherwise sleep a minute
         # with no way to cancel.
         (("downloader",), "sleep-429", 0),
+        # The downloader pauses with a plain time.sleep(), longer after each try. Keep that short,
+        # since it cannot be cancelled.
+        (("downloader",), "sleep-retries", 1),
         # Calls the progress hook for every chunk, which is where a running file is cancelled.
         (("downloader",), "progress", 0.0),
         (instagram, "cookies", common.cookie_dict(request.get("session"))),
@@ -610,10 +620,14 @@ class _Download:
         self.first_section_error: Optional[common.EngineError] = None
         #: Files handled in this run: a reel is listed under both posts and reels.
         self.handled: set = set()
+        #: Media that could not be fetched; their covers are left out too.
+        self.failed_ids: set = set()
+        self._name_owners: Dict[Any, str] = {}
         self._item: Optional[_Item] = None
         self._taken = 0
         self._stop = False
         self._known_in_a_row = 0
+        self._lookups_failed = 0
 
     # -- progress ---------------------------------------------------------
 
@@ -686,7 +700,16 @@ class _Download:
             self.finish_item()
         self._item = None
 
-    def file_saved(self, path: str, media_id: str) -> None:
+    def name_taken(self, kwdict: Dict[str, Any], media_id: str) -> bool:
+        """True when another post of this job was made in the same second."""
+        story = is_story_item(kwdict)
+        item = media_id if story else str(kwdict.get("post_shortcode") or media_id)
+        return self._name_owners.setdefault((story, str(kwdict.get("date"))), item) != item
+
+    def file_saved(self, path: str, media_id: str, cover: bool = False) -> None:
+        if cover:
+            self.job.side_file_saved(path, media_id)
+            return
         if self._item is not None:
             self._item.saved = True
         self.job.file_saved(path, media_id)
@@ -694,6 +717,7 @@ class _Download:
     def file_failed(self, media_id: str) -> None:
         if self._item is not None:
             self._item.failed = True
+        self.failed_ids.add(media_id)
         messages = list(self.log.messages)
         self.job.item_failed(media_id, classify_download_failure(messages), "\n".join(messages[-3:]))
 
@@ -764,7 +788,7 @@ class _Download:
         def media(shortcode: str) -> Iterable[Dict[str, Any]]:
             from_earlier_run = shortcode in self.known
             if not from_earlier_run and (shortcode, False) not in self.handled:
-                return original_media(shortcode)
+                return self._look_up_post(original_media, shortcode)
             self.check()
             self.found_content = True
             self.start()
@@ -778,6 +802,29 @@ class _Download:
             return ()
 
         extr.api.media = media
+
+    def _look_up_post(self, original_media: Callable[[str], Iterable[Dict[str, Any]]],
+                      shortcode: str) -> Iterable[Dict[str, Any]]:
+        """Details of one listed post. A post that cannot be shown must not end the listing."""
+        try:
+            posts = list(original_media(shortcode))
+            error = None if posts else common.EngineError(common.NOT_FOUND, "Instagram returned no media")
+        except (_Abort, Exception) as exc:
+            error = self.error_for(exc)
+            posts = []
+        if error is None:
+            self._lookups_failed = 0
+            return posts
+        self._lookups_failed += 1
+        broken = not isinstance(error, common.EngineError) \
+            or (error.code in _JOB_ENDING_CODES and error.code != common.NOT_FOUND)
+        if broken or self._lookups_failed >= _MAX_FAILED_LOOKUPS:
+            raise _Abort(error)
+        self.found_content = True
+        self.start()
+        self._taken += 1
+        self.job.item_failed(shortcode, error.code, error.detail, fatal=False)
+        return ()
 
     # -- errors -----------------------------------------------------------
 
@@ -906,9 +953,11 @@ def _job_class(download: _Download) -> type:
             if media_id in download.known:
                 download.found_known(bool(kwdict.get("pinned")) if download.section == "posts" else None)
                 return
-            handled = (media_id, kind == KIND_THUMBNAIL)
-            if handled in download.handled:
+            cover = kind == KIND_THUMBNAIL
+            handled = (media_id, cover)
+            if handled in download.handled or (cover and media_id in download.failed_ids):
                 return
+            kwdict["app_name_taken"] = download.section != AVATAR and download.name_taken(kwdict, media_id)
 
             self.saved_path = None
             self.already_exists = False
@@ -920,7 +969,7 @@ def _job_class(download: _Download) -> type:
                 raise
             if self.saved_path and os.path.exists(self.saved_path):
                 download.handled.add(handled)
-                download.file_saved(self.saved_path, media_id)
+                download.file_saved(self.saved_path, media_id, cover)
             elif self.already_exists:
                 download.handled.add(handled)
             else:
@@ -1089,3 +1138,27 @@ def post_preview(kind: str, post: Dict[str, Any]) -> Dict[str, Any]:
 def version() -> str:
     from gallery_dl.version import __version__
     return __version__
+
+
+def self_check() -> None:
+    """Touch everything this adapter uses from the package, so that an incompatible update is found
+    before a download needs it. Raises when something is missing."""
+    from gallery_dl import config, exception, job, output
+    from gallery_dl.extractor import common as extractor_common, instagram
+
+    for owner, names in (
+        (config, ("clear", "set")),
+        (exception, ("StopExtraction", "HttpError")),
+        (output, ("stderr_write", "stdout_write")),
+        (extractor_common, ("CACHE_MEMORY",)),
+        (extractor_common.Extractor, ("request", "sleep", "wait", "initialize")),
+        (job.DownloadJob, ("dispatch", "handle_directory", "handle_url", "handle_skip", "run")),
+        (instagram, ("InstagramUserExtractor", "InstagramPostExtractor", "InstagramStoriesExtractor",
+                     "InstagramTagExtractor", "InstagramInfoExtractor")),
+        (instagram.InstagramPostExtractor, ("posts", "login")),
+    ):
+        for name in names:
+            getattr(owner, name)
+    for target in ({"type": "profile", "username": "a"}, {"type": "post", "shortcode": "ABCDE12345"},
+                   {"type": "hashtag", "tag": "a"}):
+        _extractor_for(target)

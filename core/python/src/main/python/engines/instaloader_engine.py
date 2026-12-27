@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import datetime
 import html
 import os
@@ -17,8 +18,8 @@ import re
 import string
 import threading
 import time
-from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set
-from urllib.parse import parse_qs, urljoin, urlsplit
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 from engines import common, ig_filters, ig_profile
 
@@ -186,6 +187,7 @@ def build_loader(options: Dict[str, Any], job: common.Job, logged_in: bool) -> A
     template = safe_file_template(options.get("file_template") or "")
     _check_file_template(template)
     photos = bool(options.get("photos", True))
+    videos = bool(options.get("videos", True))
     captions = "{caption}" if options.get("captions") else ""
     return instaloader.Instaloader(
         quiet=True,
@@ -193,9 +195,10 @@ def build_loader(options: Dict[str, Any], job: common.Job, logged_in: bool) -> A
         filename_pattern=template,
         title_pattern="{target}_{date_utc}_UTC_{typename}",
         download_pictures=photos,
-        download_videos=bool(options.get("videos", True)),
-        # Instaloader ignores download_pictures for story thumbnails; keep both kinds consistent.
-        download_video_thumbnails=photos and bool(options.get("video_thumbnails")),
+        download_videos=videos,
+        # A cover goes with its video. Instaloader ignores download_pictures for story thumbnails;
+        # keep both kinds consistent.
+        download_video_thumbnails=photos and videos and bool(options.get("video_thumbnails")),
         download_geotags=bool(options.get("geotags")),
         # Instagram only lists comments for logged-in accounts, and asking fails the whole post.
         download_comments=bool(options.get("comments")) and logged_in,
@@ -265,7 +268,7 @@ def parse_instagram_url(url: str) -> Optional[Dict[str, Any]]:
     if not _is_instagram_host(url):
         return None
     parts = urlsplit(url)
-    path = [segment for segment in parts.path.split("/") if segment]
+    path = [unquote(segment) for segment in parts.path.split("/") if segment]
     if not path:
         return None
     first = path[0].lower()
@@ -319,7 +322,7 @@ def target_url(target: Dict[str, Any]) -> str:
     return f"https://www.instagram.com/{path}/"
 
 
-def follow_link(session: Any, url: str, job: common.Job) -> Dict[str, Any]:
+def follow_link(session: Any, url: str, job: common.Job, logged_in: bool = False) -> Dict[str, Any]:
     """Follow a share link until it names a target. Raises EngineError(NOT_FOUND) if it never does.
 
     Redirects are followed by hand so that the walk never leaves Instagram and can stop as soon as
@@ -337,6 +340,12 @@ def follow_link(session: Any, url: str, job: common.Job) -> Dict[str, Any]:
             return target
         if not _is_instagram_host(current):
             break
+        place = urlsplit(current).path
+        if place.startswith("/challenge"):
+            raise common.EngineError(common.CHECKPOINT, "Instagram redirected to a security check")
+        if place.startswith("/accounts/login"):
+            raise common.EngineError(common.LOGIN_EXPIRED if logged_in else common.LOGIN_REQUIRED,
+                                     "Instagram redirected to its login page")
         response = session.get("https://" + current.split("://", 1)[-1], headers=headers, allow_redirects=False)
         status = response.status_code
         if status == 429:
@@ -385,7 +394,8 @@ class ItemDownloader:
     """
 
     def __init__(self, loader: Any, job: common.Job, options: Dict[str, Any], known_ids: Iterable[str],
-                 folder: str, target_name: str, logged_in: bool, written: Optional[List[str]] = None) -> None:
+                 folder: str, target_name: str, logged_in: bool, written: Optional[List[str]] = None,
+                 listing: bool = False) -> None:
         self.loader = loader
         self.job = job
         self.folder = folder
@@ -395,7 +405,11 @@ class ItemDownloader:
         self.known = frozenset(known_ids)
         self.written = written if written is not None else []
         self.last_error: Optional[common.EngineError] = None
+        #: Many items, of which a few may be closed to this visitor without saying much about the rest.
+        self.listing = listing
         self._seen: Set[str] = set()
+        #: File name stems used in this job. The folder cannot tell: files are moved away meanwhile.
+        self._names: Set[str] = set()
         self._consecutive_failures = 0
 
     # -- loop --
@@ -475,7 +489,9 @@ class ItemDownloader:
         error = classify(exc, self.logged_in)
         self.last_error = error
         self._consecutive_failures += 1
-        self.job.item_failed(item, error.code, error.detail)
+        # Logged out, Instagram hides single posts of a public profile; the rest may still work.
+        only_this_item = self.listing and not self.logged_in and error.code == common.LOGIN_REQUIRED
+        self.job.item_failed(item, error.code, error.detail, fatal=not only_this_item)
         if self._consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
             raise common.EngineError(error.code, error.detail)
 
@@ -489,22 +505,47 @@ class ItemDownloader:
     def _save(self, item: Any, key: str, story: bool) -> None:
         before = common.snapshot_files(self.folder)
         self.written.clear()
-        try:
-            self._fetch(item, story)
-        except common.Cancelled:
-            self._discard(before, keep=())
-            raise
-        except Exception as exc:
-            reported = self._report(item, key, story, before, complete=False)
+        with self._unique_name(item, story):
+            try:
+                self._fetch(item, story)
+            except common.Cancelled:
+                self._discard(before, keep=())
+                raise
+            except Exception as exc:
+                reported, _missing = self._report(item, key, story, before, complete=False)
+                self._discard(before, keep=reported)
+                self.fail(key, exc)
+                return
+            reported, missing = self._report(item, key, story, before, complete=True)
+        if missing:
+            # Instaloader falls back to the cover, or to nothing, when a video has no address.
             self._discard(before, keep=reported)
-            self.fail(key, exc)
+            self.fail(key, common.EngineError(common.UNKNOWN, "Instagram did not provide " + ", ".join(missing)))
             return
         self._seen.add(key)
         self._consecutive_failures = 0
-        if self._report(item, key, story, before, complete=True):
+        if reported:
             self.job.item_saved()
         else:
             self.job.item_skipped()
+
+    @contextlib.contextmanager
+    def _unique_name(self, item: Any, story: bool) -> Iterator[None]:
+        """Add the item's id to its file name when another item of this job already has that name.
+
+        The default name is a time in seconds, which two story photos can share.
+        """
+        pattern = self.loader.filename_pattern
+        name = self.loader.format_filename(item, target=self.target_name)
+        # A name taken from the file's address is only known, and only unique, per file.
+        taken = name in self._names and "{filename}" not in name
+        self._names.add(name)
+        if taken:
+            self.loader.filename_pattern = pattern + ("_{mediaid}" if story else "_{shortcode}")
+        try:
+            yield
+        finally:
+            self.loader.filename_pattern = pattern
 
     def _fetch(self, item: Any, story: bool) -> None:
         if story:
@@ -519,32 +560,52 @@ class ItemDownloader:
                 if attempt == 2 or "PostChangedException" not in ig_profile.type_names(exc):
                     raise
 
-    def _report(self, item: Any, key: str, story: bool, before: Set[str], complete: bool) -> List[str]:
-        """Report the item's new files. Returns the reported paths.
+    def _wanted_media(self, item: Any, key: str, story: bool) -> Dict[str, bool]:
+        """Media id -> whether it is a video, for everything this item should leave behind."""
+        if story or item.typename != "GraphSidecar":
+            return {key: item.is_video} if self._wants(item.is_video) else {}
+        return {f"{key}_{number}": is_video for number, is_video in enumerate(item.get_is_videos(), start=1)
+                if self._wants(is_video)}
 
-        After a failure only media is reported, and only under ids that are really finished: a
-        reported id is skipped by later runs, so a missing file would never be fetched again.
+    def _report(self, item: Any, key: str, story: bool, before: Set[str],
+                complete: bool) -> Tuple[List[str], List[str]]:
+        """Report the item's new files, media first. Returns the reported paths and the ids of the
+        media that should be there but are not.
+
+        A reported media id is skipped by later runs, so it is only used for the photo or video
+        itself, and after a failure nothing else is reported.
         """
         new = common.list_new_files(self.folder, before)
         carousel = not story and item.typename == "GraphSidecar"
         indexes = self._carousel_indexes(item, new) if carousel else {}
-        if not complete and not carousel:
-            main = common.VIDEO if item.is_video and self.loader.download_videos else common.PHOTO
-            if not any(common.media_type_for(path) == main for path in new):
-                return []
-        reported = []
+        wanted = self._wanted_media(item, key, story)
+        media: List[Tuple[str, str]] = []
+        side: List[Tuple[str, str]] = []
         for path in new:
             media_id = f"{key}_{indexes[path]}" if path in indexes else key
-            if not complete and carousel and path not in indexes:
-                continue
             if media_id in self.known and path in indexes:
                 # Saved by an earlier run that did not finish this carousel.
                 if path in self.written:
                     _remove(path)
                 continue
+            expected = wanted.get(media_id)
+            kind = common.VIDEO if expected else common.PHOTO
+            if expected is not None and common.media_type_for(path) == kind:
+                media.append((path, media_id))
+            else:
+                side.append((path, media_id))
+        present = {media_id for _, media_id in media}
+        missing = [media_id for media_id in wanted if media_id not in present and media_id not in self.known]
+        reported = []
+        for path, media_id in media:
             self.job.file_saved(path, media_id)
             reported.append(path)
-        return reported
+        if complete:
+            for path, media_id in side:
+                if media_id not in missing:
+                    self.job.side_file_saved(path, media_id)
+                    reported.append(path)
+        return reported, missing
 
     def _carousel_indexes(self, post: Any, paths: List[str]) -> Dict[str, int]:
         """Media file path -> 1-based position in the carousel."""
@@ -575,9 +636,7 @@ class ItemDownloader:
     # -- decisions --
 
     def _wants(self, is_video: bool) -> bool:
-        if is_video:
-            return bool(self.loader.download_videos or self.loader.download_video_thumbnails)
-        return bool(self.loader.download_pictures)
+        return bool(self.loader.download_videos if is_video else self.loader.download_pictures)
 
     def _has_wanted_media(self, item: Any, story: bool) -> bool:
         if self.loader.download_pictures and self.loader.download_videos:
@@ -589,11 +648,8 @@ class ItemDownloader:
     def _is_known(self, item: Any, key: str, story: bool) -> bool:
         if story or item.typename != "GraphSidecar":
             return key in self.known
-        wanted = {f"{key}_{number}" for number, is_video in enumerate(item.get_is_videos(), start=1)
-                  if self._wants(is_video)}
-        # A caption is saved under the bare shortcode, so that id alone does not prove a carousel
-        # complete once some of its items are recorded.
-        return wanted <= self.known or (key in self.known and not wanted & self.known)
+        wanted = self._wanted_media(item, key, story)
+        return bool(wanted) and wanted.keys() <= self.known
 
 
 def skip_known_lookups(iterator: Any, known: frozenset) -> Any:
@@ -642,8 +698,11 @@ class _Run:
         folder = common.target_folder(self.request, owner)
         # The pattern is a format string.
         self.loader.dirname_pattern = folder.replace("{", "{{").replace("}", "}}")
-        return ItemDownloader(self.loader, self.job, self.options, self.request.get("known_ids") or (), folder,
-                              target_name, self.logged_in, self.written)
+        kind = self.target["type"]
+        # Only a profile's sections are in a strict order that makes stopping early safe.
+        options = {**self.options, "stop_at_saved": self.options.get("stop_at_saved") and kind == "profile"}
+        return ItemDownloader(self.loader, self.job, options, self.request.get("known_ids") or (), folder,
+                              target_name, self.logged_in, self.written, listing=kind in ("profile", "hashtag"))
 
     # -- profile --
 
@@ -856,7 +915,7 @@ def _run(request: Dict[str, Any], job: common.Job, logged_in: bool) -> None:
         make_cancellable(loader, job, written)
         apply_session(loader, request.get("session"))
         if request["target"]["type"] == "link":
-            target = follow_link(loader.context._session, request["target"]["url"], job)
+            target = follow_link(loader.context._session, request["target"]["url"], job, logged_in)
             _require_login(target, request["choices"], logged_in)
             request = {**request, "target": target}
         kind = request["target"]["type"]
@@ -945,3 +1004,26 @@ def validate_filter(expression: str, story: bool) -> Optional[str]:
     from instaloader import Post, StoryItem
 
     return ig_filters.validate(expression, StoryItem if story else Post)
+
+
+def self_check() -> None:
+    """Touch everything this adapter uses from the package, so that an incompatible update is found
+    before a download needs it. Raises when something is missing."""
+    import instaloader
+    from instaloader import Hashtag, Highlight, Post, Profile, StoryItem, exceptions
+    from instaloader.instaloadercontext import InstaloaderContext
+
+    for owner, names in (
+        (instaloader.Instaloader, ("download_post", "download_storyitem", "download_profilepic", "format_filename",
+                                   "get_stories", "get_highlights", "test_login")),
+        (instaloader.RateController, ("sleep", "handle_429", "wait_before_query")),
+        (InstaloaderContext, ("load_session", "write_raw", "do_sleep")),
+        (Post, ("from_shortcode", "get_is_videos", "get_sidecar_nodes", "typename", "mediacount")),
+        (Profile, ("from_username", "get_posts", "get_reels", "get_tagged_posts", "_normalize_profile_data")),
+        (StoryItem, ("mediaid", "is_video")),
+        (Hashtag, ("from_name", "get_posts_resumable")),
+        (Highlight, ("get_items", "_fetch_iphone_struct")),
+        (exceptions, ("QueryReturnedNotFoundException", "QueryReturnedBadRequestException")),
+    ):
+        for name in names:
+            getattr(owner, name)

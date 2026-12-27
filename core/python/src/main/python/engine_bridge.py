@@ -7,6 +7,7 @@ import json
 import threading
 from typing import Any, Callable, Optional
 
+import overlay_loader
 from engines import common
 
 _MODULES = {
@@ -48,6 +49,7 @@ def run(engine_id: str, request_json: str, emit: Callable[[str], None], token: t
         if job.cancelled:
             job.failed_with(common.CANCELLED)
             return
+        overlay_loader.report_failure(engine_id, exc)
         error = common.classify_exception(exc, logged_in)
         job.failed_with(error.code, error.detail)
 

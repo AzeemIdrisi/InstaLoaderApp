@@ -317,7 +317,41 @@ class ItemLoopTest(unittest.TestCase):
     def test_carousel_ids(self):
         self.loader.captions = True
         self.downloader().download([FakePost(1, videos=[False, True])])
-        self.assertEqual({"code1", "code1_1", "code1_2"}, set(self.files()))
+        self.assertEqual(["code1_1", "code1_2", "code1#caption"], self.files())
+
+    def test_a_caption_does_not_mark_a_carousel_as_saved(self):
+        # What an earlier run leaves behind when it is stopped right after the caption.
+        self.downloader(known=["code1#caption", "code1"]).download([FakePost(1, videos=[False, False])])
+        self.assertEqual(["code1_1", "code1_2"], self.files())
+
+    def test_items_with_the_same_name_are_both_saved(self):
+        self.loader.format_filename = lambda item, target=None: "same-second"
+        patterns = []
+        self.loader.on_download = lambda item: patterns.append(self.loader.filename_pattern)
+        self.downloader().download([FakeStoryItem(11), FakeStoryItem(12)], story=True)
+        self.assertEqual(["{date_utc}_UTC", "{date_utc}_UTC_{mediaid}"], patterns)
+        self.assertEqual("{date_utc}_UTC", self.loader.filename_pattern)
+
+    def test_story_video_that_only_left_a_cover_is_a_failure(self):
+        self.downloader().download([FakeStoryItem(11, is_video=True), FakeStoryItem(12)], story=True)
+        self.assertEqual(["12"], self.files())
+        self.assertEqual((1, 0, 1), self.counts())
+        self.assertEqual(["12.jpg"], [path.name for path in Path(self.folder).iterdir()])
+
+    def test_one_closed_post_does_not_end_a_logged_out_listing(self):
+        self.loader.errors["code1"] = LoginRequiredException("x")
+        downloader = engine.ItemDownloader(self.loader, self.job, {}, (), self.folder, "nasa", False, self.written,
+                                           listing=True)
+        downloader.download([FakePost(1), FakePost(2)])
+        self.assertEqual((1, 0, 1), self.counts())
+
+    def test_a_closed_door_ends_a_logged_out_listing(self):
+        self.loader.errors = {f"code{n}": LoginRequiredException("x") for n in range(9)}
+        downloader = engine.ItemDownloader(self.loader, self.job, {}, (), self.folder, "nasa", False, self.written,
+                                           listing=True)
+        with self.assertRaises(common.EngineError) as caught:
+            downloader.download([FakePost(n) for n in range(9)])
+        self.assertEqual((common.LOGIN_REQUIRED, 5), (caught.exception.code, self.job.failed))
 
     def test_carousel_ids_for_files_named_after_their_url(self):
         self.loader.format_filename = lambda item, target=None: "{filename}"
@@ -360,6 +394,28 @@ class ItemLoopTest(unittest.TestCase):
         self.assertEqual(["code2"], looked_up)
         self.downloader(known=["code1"]).download(items)
         self.assertEqual((1, 1, 0), self.counts())
+
+
+class LinkTest(unittest.TestCase):
+    def follow(self, location, logged_in=False):
+        response = SimpleNamespace(status_code=302, headers={"location": location}, text="")
+        job = common.Job(lambda _: None, threading.Event())
+        return engine.follow_link(SimpleNamespace(get=lambda *a, **k: response),
+                                  "https://www.instagram.com/share/x", job, logged_in)
+
+    def test_blocked_links_say_why(self):
+        for location, logged_in, code in (
+            ("https://www.instagram.com/challenge/?next=/p/x/", True, common.CHECKPOINT),
+            ("https://www.instagram.com/accounts/login/", False, common.LOGIN_REQUIRED),
+            ("https://www.instagram.com/accounts/login/", True, common.LOGIN_EXPIRED),
+        ):
+            with self.subTest(location), self.assertRaises(common.EngineError) as caught:
+                self.follow(location, logged_in)
+            self.assertEqual(code, caught.exception.code)
+
+    def test_hashtags_are_decoded(self):
+        self.assertEqual({"type": "hashtag", "tag": "caf\u00e9"},
+                         engine.parse_instagram_url("https://www.instagram.com/explore/tags/caf%C3%A9/"))
 
 
 class CancellableLoaderTest(unittest.TestCase):

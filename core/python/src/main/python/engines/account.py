@@ -20,6 +20,9 @@ UNKNOWN = "unknown"
 _LOGGED_OUT_MESSAGES = ("login_required", "user_has_logged_out", "not authorized", "unauthorized")
 
 
+_STILL_LOGGED_IN_MESSAGES = ("wait a few minutes", "feedback_required", "checkpoint", "challenge")
+
+
 def _result(status: str) -> Dict[str, Any]:
     return {"status": status}
 
@@ -69,8 +72,6 @@ def who_am_i(session: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
     try:
         status = response.status_code
-        if status in (401, 403):
-            return _result(INVALID)
         if status in (301, 302, 303, 307, 308):
             # Anything other than the login page (a challenge, a consent screen) leaves the
             # login's state open.
@@ -90,10 +91,12 @@ def who_am_i(session: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             if data is None and "/accounts/login" in (response.url or ""):
                 return _result(INVALID)
         if data is not None:
-            if data.get("require_login") is True:
-                return _result(INVALID)
             message = str(data.get("message") or "").lower()
-            if any(marker in message for marker in _LOGGED_OUT_MESSAGES):
+            # Instagram also answers 401 to a login it still accepts, to slow it down or to have the
+            # user confirm something. Neither says that the login is gone.
+            if any(marker in message for marker in _STILL_LOGGED_IN_MESSAGES):
+                return _result(UNKNOWN)
+            if data.get("require_login") is True or any(marker in message for marker in _LOGGED_OUT_MESSAGES):
                 return _result(INVALID)
         return _result(UNKNOWN)
     finally:
