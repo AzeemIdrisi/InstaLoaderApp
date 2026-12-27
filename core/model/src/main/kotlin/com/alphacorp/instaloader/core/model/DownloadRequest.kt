@@ -76,6 +76,8 @@ data class DownloadRequest(
     val options: DownloadOptions,
     /** Directory the engine writes into. */
     @SerialName("output_dir") val outputDir: String,
+    /** App-private directory for anything secret, such as a cookie file. */
+    @SerialName("temp_dir") val tempDir: String,
     /** Media ids already saved for this target, so engines can skip them. */
     @SerialName("known_ids") val knownIds: Set<String> = emptySet(),
     val session: Session? = null,

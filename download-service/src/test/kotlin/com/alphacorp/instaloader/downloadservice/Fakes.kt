@@ -177,7 +177,7 @@ class FakeStorage : DownloadStorage {
     override suspend fun freeBytes(): Long = Long.MAX_VALUE
     override suspend fun prepare(job: DownloadJob): OutputLocation {
         prepared++
-        return OutputLocation(File("work"), staged = true, displayRoot = "Downloads")
+        return OutputLocation(File("work"), staged = true, displayRoot = "Downloads", privateDir = File("private"))
     }
 
     override suspend fun publish(location: OutputLocation, file: File, mediaType: MediaType): PublishedFile {

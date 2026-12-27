@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and below. Login data and settings stores are tied to this install and must not be restored elsewhere. -->
+<!-- Nothing leaves the phone: the app holds an Instagram login and private media. -->
 <full-backup-content>
-    <exclude domain="file" path="sessions/" />
-    <exclude domain="file" path="datastore/" />
-    <exclude domain="file" path="engines/" />
-    <exclude domain="sharedpref" path="instaloader_session.xml" />
-    <exclude domain="sharedpref" path="__androidx_security_crypto_encrypted_prefs__.xml" />
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
     <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
 </full-backup-content>

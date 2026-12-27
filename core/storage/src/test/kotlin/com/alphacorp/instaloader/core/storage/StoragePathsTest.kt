@@ -219,4 +219,23 @@ class StoragePathsTest {
         assertFalse(StoragePaths.isNoSpaceMessage("EACCES (Permission denied)"))
         assertFalse(StoragePaths.isNoSpaceMessage(null))
     }
+
+    @Test
+    fun `stray cookie folders are removed and nothing else is touched`() {
+        val root = java.nio.file.Files.createTempDirectory("storage").toFile()
+        try {
+            val stray = File(root, ".tmp/ytdlp-12").apply { mkdirs() }
+            File(stray, "cookies.txt").writeText("sessionid")
+            val foreign = File(root, ".tmp/other/keep.txt").apply { parentFile!!.mkdirs(); writeText("x") }
+            val photo = File(root, "natgeo/a.jpg").apply { parentFile!!.mkdirs(); writeText("x") }
+
+            StoragePaths.deleteStrayCookieDirs(root)
+
+            assertFalse(stray.exists())
+            assertTrue(foreign.exists())
+            assertTrue(photo.exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

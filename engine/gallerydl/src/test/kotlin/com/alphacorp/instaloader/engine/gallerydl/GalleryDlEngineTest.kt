@@ -46,6 +46,7 @@ class GalleryDlEngineTest {
             choices = DownloadChoices(),
             options = DownloadOptions(),
             outputDir = "/unused",
+            tempDir = "/private",
         )
 
         assertEquals(listOf(EngineEvent.Finished(Counts())), engine.download(request).toList())

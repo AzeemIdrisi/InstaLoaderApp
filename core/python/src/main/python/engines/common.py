@@ -30,6 +30,8 @@ Request shape (all keys always present unless marked optional):
               "folder_template", "file_template", "post_filter", "story_filter": str,
               "max_attempts", "timeout_seconds": int, "user_agent": str}
     output_dir: str            absolute directory to write into (exists)
+    temp_dir: str              app-private directory for secrets such as cookie files (exists);
+                               never write those below output_dir
     known_ids: [str]           media ids already saved for this target; skip these
     session: None | {"username": str | None, "user_id": str | None,
                      "cookies": [{"name", "value", "domain", "path": str,

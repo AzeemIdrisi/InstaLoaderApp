@@ -393,18 +393,17 @@ def build_params(logger: _Logger, cookie_file: Optional[str], user_agent: str, t
 
 
 @contextlib.contextmanager
-def _temp_dir(output_dir: str, job_id: Any) -> Iterator[str]:
-    """Private directory for the cookie file, removed even when the job fails."""
-    parent = os.path.join(output_dir, ".tmp")
-    path = os.path.join(parent, f"ytdlp-{job_id}")
-    os.makedirs(path, mode=0o700, exist_ok=True)
+def _temp_dir(request: Dict[str, Any]) -> Iterator[str]:
+    """Private directory for the cookie file, removed even when the job fails.
+
+    Never inside output_dir: whatever is written there can end up in shared storage, where other
+    apps could read the login.
+    """
+    path = tempfile.mkdtemp(prefix="ytdlp-", dir=request.get("temp_dir") or None)
     try:
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-        # Fails, as it should, while another job still has files in the parent.
-        with contextlib.suppress(OSError):
-            os.rmdir(parent)
 
 
 def _extract(ydl: Any, url: str, logged_in: bool) -> Tuple[InstagramUrl, Optional[Dict[str, Any]]]:
@@ -528,7 +527,7 @@ def run(request: Dict[str, Any], job: common.Job) -> None:
     logged_in = common.is_logged_in(session)
     youtube_dl, cancel_type = _load_yt_dlp()
     downloader = _Downloader(job, options, logged_in, cancel_type)
-    with _temp_dir(request["output_dir"], request["job_id"]) as temp:
+    with _temp_dir(request) as temp:
         params = build_params(
             logger=_Logger(downloader.check_cancelled),
             cookie_file=common.write_netscape_cookies(session, os.path.join(temp, "cookies.txt")),

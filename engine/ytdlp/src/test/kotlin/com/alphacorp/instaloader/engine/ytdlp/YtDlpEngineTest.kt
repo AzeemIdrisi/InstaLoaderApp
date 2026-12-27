@@ -49,6 +49,7 @@ class YtDlpEngineTest {
             choices = DownloadChoices(),
             options = DownloadOptions(),
             outputDir = "/tmp",
+            tempDir = "/private",
         )
         assertEquals(listOf(EngineEvent.Finished(Counts(saved = 1))), engine.download(request).toList())
         assertEquals("1.0", engine.version()?.version)

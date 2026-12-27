@@ -188,6 +188,7 @@ class QueueRunner @Inject constructor(
             choices = job.choices,
             options = settings.current().options,
             outputDir = location.workDir.absolutePath,
+            tempDir = location.privateDir.absolutePath,
             knownIds = jobs.knownMediaIds(job.target.key),
             session = sessions.usableSession(),
         )

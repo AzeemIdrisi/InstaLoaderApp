@@ -24,13 +24,14 @@ class PythonProtocolTest {
             choices = DownloadChoices(limit = null),
             options = DownloadOptions(),
             outputDir = "/data/job",
+            tempDir = "/private",
         )
         val json = PythonJson.parseToJsonElement(
             PythonJson.encodeToString(DownloadRequest.serializer(), request),
         ).jsonObject
 
         assertEquals(
-            setOf("job_id", "target", "choices", "options", "output_dir", "known_ids", "session"),
+            setOf("job_id", "target", "choices", "options", "output_dir", "temp_dir", "known_ids", "session"),
             json.keys,
         )
         assertEquals(JsonNull, json["session"])

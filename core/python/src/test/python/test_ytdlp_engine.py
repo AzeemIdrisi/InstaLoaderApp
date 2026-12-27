@@ -244,6 +244,8 @@ class ClassifyTest(unittest.TestCase):
 class RunTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.private = tempfile.TemporaryDirectory()
+        self.addCleanup(self.private.cleanup)
         self.addCleanup(self.temp.cleanup)
         FakeYdl.pages, FakeYdl.failures, FakeYdl.on_download = {}, {}, None
         FakeYdl.requested, FakeYdl.cookie_files = [], []
@@ -256,7 +258,7 @@ class RunTest(unittest.TestCase):
 
     def run_engine(self, target, known=(), limit=None, since=None, session=None, **options):
         engine.run({
-            "job_id": 1, "target": target, "output_dir": self.temp.name, "known_ids": list(known),
+            "job_id": 1, "target": target, "output_dir": self.temp.name, "temp_dir": self.private.name, "known_ids": list(known),
             "choices": {"sections": [], "limit": limit, "since_epoch_day": since}, "session": session,
             "options": {"videos": True, "photos": True, "folder_template": "{target}",
                         "file_template": "{shortcode}", **options},
@@ -353,8 +355,10 @@ class RunTest(unittest.TestCase):
         session = {"username": "me", "user_id": "1", "cookies": [{"name": "sessionid", "value": "secret"}]}
         with self.assertRaises(common.EngineError):
             self.run_engine(self.POST, session=session)
-        self.assertTrue(FakeYdl.cookie_files[0].startswith(os.path.join(self.temp.name, ".tmp")))
-        self.assertFalse(os.path.exists(os.path.join(self.temp.name, ".tmp")))
+        # The login must never touch the download folder, which other apps may be able to read.
+        self.assertTrue(FakeYdl.cookie_files[0].startswith(self.private.name))
+        self.assertFalse(FakeYdl.cookie_files[0].startswith(self.temp.name))
+        self.assertEqual([], os.listdir(self.private.name))
 
     def test_side_files_carry_no_cookies(self):
         formats = [{"url": "https://cdn.example/v.mp4", "cookies": "sessionid=secret", "http_headers": {"A": "b"}}]

@@ -22,6 +22,8 @@ data class OutputLocation(
     val staged: Boolean,
     /** Folder shown to the user, e.g. "Downloads/InstaLoaderApp". */
     val displayRoot: String,
+    /** App-private directory for secrets of this job; never backed up, removed by cleanUp. */
+    val privateDir: File,
 )
 
 data class PublishedFile(

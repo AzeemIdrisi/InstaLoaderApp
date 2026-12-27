@@ -183,6 +183,18 @@ internal object StoragePaths {
     fun isNoSpaceMessage(message: String?): Boolean =
         message != null && (message.contains("ENOSPC") || message.contains("No space left", ignoreCase = true))
 
+    /** Removes `.tmp/ytdlp-<job>` folders, which may hold a login, and `.tmp` once it is empty. */
+    fun deleteStrayCookieDirs(downloadFolder: File) {
+        val parent = File(downloadFolder, ".tmp")
+        parent.listFiles().orEmpty()
+            .filter { it.isDirectory && STRAY_COOKIE_DIR.matches(it.name) }
+            .forEach { it.deleteRecursively() }
+        // Fails, as it should, when anything else is in there.
+        if (parent.isDirectory) parent.delete()
+    }
+
+    private val STRAY_COOKIE_DIR = Regex("""ytdlp-\d+""")
+
     private fun relativeToRoot(path: String, root: String): String? {
         val cleanRoot = root.trimEnd('/')
         val cleanPath = path.trimEnd('/')

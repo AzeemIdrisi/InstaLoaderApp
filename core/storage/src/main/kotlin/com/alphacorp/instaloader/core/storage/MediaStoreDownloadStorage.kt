@@ -69,10 +69,10 @@ class MediaStoreDownloadStorage @Inject constructor(
         }
         when (target.mode) {
             StorageMode.STAGED_MEDIA_STORE ->
-                OutputLocation(createStagingDir(job.id), staged = true, displayRoot = target.displayRoot)
+                OutputLocation(createStagingDir(job.id), staged = true, target.displayRoot, createPrivateDir(job.id))
             StorageMode.LEGACY_PUBLIC, StorageMode.CUSTOM -> {
                 ensureWritableDir(target.dir)
-                OutputLocation(target.dir, staged = false, displayRoot = target.displayRoot)
+                OutputLocation(target.dir, staged = false, target.displayRoot, createPrivateDir(job.id))
             }
         }
     }
@@ -143,8 +143,9 @@ class MediaStoreDownloadStorage @Inject constructor(
     }
 
     override suspend fun cleanUp(location: OutputLocation) {
-        if (!location.staged) return
         withContext(io) {
+            location.privateDir.deleteRecursively()
+            if (!location.staged) return@withContext
             val dir = canonicalOrNull(location.workDir) ?: return@withContext
             // Only ever delete below a staging root, whatever the caller passed in.
             val insideStaging = stagingRoots().mapNotNull(::canonicalOrNull).any { root ->
@@ -157,10 +158,13 @@ class MediaStoreDownloadStorage @Inject constructor(
     override suspend fun sweepStale() {
         withContext(io) {
             // Job folders are named after their numeric id; anything else is not ours to delete.
-            stagingRoots()
+            (stagingRoots() + privateRoot())
                 .flatMap { root -> root.listFiles().orEmpty().toList() }
                 .filter { it.isDirectory && it.name.toLongOrNull() != null }
                 .forEach { it.deleteRecursively() }
+            // Version 3.0.0 test builds kept yt-dlp's cookie file below the download folder.
+            listOfNotNull(publicAppDir(), settings.current().customFolder?.let(::File))
+                .forEach { StoragePaths.deleteStrayCookieDirs(it) }
         }
     }
 
@@ -309,6 +313,14 @@ class MediaStoreDownloadStorage @Inject constructor(
         throw FolderUnavailableException(context.getString(R.string.storage_error_staging))
     }
 
+    private fun privateRoot(): File = File(context.noBackupFilesDir, PRIVATE_DIR)
+
+    private fun createPrivateDir(jobId: Long): File {
+        val dir = File(privateRoot(), jobId.toString())
+        if (dir.isDirectory || dir.mkdirs() || dir.isDirectory) return dir
+        throw FolderUnavailableException(context.getString(R.string.storage_error_staging))
+    }
+
     private fun ensureWritableDir(dir: File) {
         val created = try {
             dir.isDirectory || dir.mkdirs() || dir.isDirectory
@@ -360,6 +372,7 @@ class MediaStoreDownloadStorage @Inject constructor(
 
     private companion object {
         const val STAGING_DIR = "staging"
+        const val PRIVATE_DIR = "jobs"
         const val FILE_PROVIDER_SUFFIX = ".files"
         const val CONTENT_PREFIX = "content://"
         const val FILE_PREFIX = "file://"
