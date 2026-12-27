@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -408,19 +409,19 @@ private fun TemplateDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     ValueDialog(
         title = stringResource(title),
         value = value,
         onSave = onSave,
         onDismiss = onDismiss,
         body = stringResource(help),
-        helper = { context.getString(R.string.set_example, example(it)) },
+        helper = { resources.getString(R.string.set_example, example(it)) },
         validate = { text ->
             when (val problem = check(text.trim())) {
-                is TemplateProblem.UnknownField -> context.getString(R.string.set_unknown_field, problem.field)
-                TemplateProblem.BadCharacters -> context.getString(R.string.set_bad_characters)
-                TemplateProblem.NotUnique -> context.getString(R.string.set_not_unique)
+                is TemplateProblem.UnknownField -> resources.getString(R.string.set_unknown_field, problem.field)
+                TemplateProblem.BadCharacters -> resources.getString(R.string.set_bad_characters)
+                TemplateProblem.NotUnique -> resources.getString(R.string.set_not_unique)
                 null -> null
             }
         },
@@ -443,7 +444,7 @@ private fun NumberDialog(title: Int, value: Int, range: IntRange, onDismiss: () 
 /** Filters are checked by Python, so the dialog stays open with the reason when one is wrong. */
 @Composable
 private fun FilterDialog(story: Boolean, value: String, viewModel: SettingsViewModel, onClose: () -> Unit) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var rejected by remember { mutableStateOf<Pair<String, String>?>(null) }
     ValueDialog(
         title = stringResource(if (story) R.string.set_story_filter else R.string.set_post_filter),
@@ -454,7 +455,7 @@ private fun FilterDialog(story: Boolean, value: String, viewModel: SettingsViewM
         onDismiss = onClose,
         body = stringResource(if (story) R.string.set_story_filter_help else R.string.set_post_filter_help),
         validate = { text ->
-            rejected?.takeIf { it.first == text }?.let { context.getString(R.string.set_filter_invalid, it.second) }
+            rejected?.takeIf { it.first == text }?.let { resources.getString(R.string.set_filter_invalid, it.second) }
         },
     )
 }

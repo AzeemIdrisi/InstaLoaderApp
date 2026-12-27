@@ -35,9 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,6 +94,7 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -104,7 +107,7 @@ fun HomeScreen(
             viewModel.download()
         } else {
             // After a second refusal Android stops asking, so the app's settings page is the way.
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.home_storage_denied)) }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.home_storage_denied)) }
         }
     }
     val notificationPermission =
@@ -133,7 +136,9 @@ fun HomeScreen(
                     StorageAccess.NEEDS_ALL_FILES_ACCESS -> navigation.openSaveLocation()
                     StorageAccess.READY -> viewModel.refreshAccess()
                 }
-                HomeEvent.Queued -> if (shouldAskForNotifications(context)) {
+                HomeEvent.Queued -> if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shouldAskForNotifications(context)
+                ) {
                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
@@ -146,7 +151,7 @@ fun HomeScreen(
             HomeAction.PASTE -> {
                 val copied = clipboard.read()
                 if (copied.isNullOrBlank()) {
-                    scope.launch { snackbar.showSnackbar(context.getString(R.string.home_nothing_to_paste)) }
+                    scope.launch { snackbar.showSnackbar(resources.getString(R.string.home_nothing_to_paste)) }
                 } else {
                     viewModel.onTextReceived(copied)
                 }
@@ -446,11 +451,10 @@ private fun HomeMessageBlock(message: HomeMessage, state: HomeUiState, modifier:
 
 /** Asks once, right after the first download, and never again. */
 private fun shouldAskForNotifications(context: android.content.Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
     if (NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
     val prefs = context.getSharedPreferences("home", android.content.Context.MODE_PRIVATE)
     if (prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)) return false
-    prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, true).apply()
+    prefs.edit { putBoolean(KEY_ASKED_NOTIFICATIONS, true) }
     return true
 }
 

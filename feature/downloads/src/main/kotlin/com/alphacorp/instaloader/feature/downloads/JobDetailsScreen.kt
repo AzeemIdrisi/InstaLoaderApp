@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -94,6 +95,7 @@ fun JobDetailsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val files = viewModel.files.collectAsLazyPagingItems()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showTechnical by rememberSaveable { mutableStateOf(false) }
@@ -108,7 +110,7 @@ fun JobDetailsScreen(
         val folder = job.folderRef ?: return
         if (viewModel.storage.openFolderIntents(folder).any(context::tryStart)) return
         scope.launch {
-            val place = context.getString(R.string.dls_files_are_in, job.displayFolder ?: folder)
+            val place = resources.getString(R.string.dls_files_are_in, job.displayFolder ?: folder)
             if (snackbar.showSnackbar(place, actionLabel = copyPath) == SnackbarResult.ActionPerformed) {
                 context.copy(folder)
             }

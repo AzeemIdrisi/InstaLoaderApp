@@ -4,7 +4,7 @@
 
 ### Bulk Instagram media downloader for Android.
 
-Download profiles, posts, reels, and hashtags using [`instaloader`](https://github.com/instaloader/instaloader) — with live progress, full CLI options, and optional login.
+Download profiles, posts, reels, stories, highlights and hashtags with a choice of three engines: [`instaloader`](https://github.com/instaloader/instaloader), [`gallery-dl`](https://github.com/mikf/gallery-dl) and [`yt-dlp`](https://github.com/yt-dlp/yt-dlp).
 
 ![GitHub release](https://img.shields.io/github/v/release/AzeemIdrisi/InstaLoaderApp)
 ![GitHub Repo stars](https://img.shields.io/github/stars/AzeemIdrisi/InstaLoaderApp?style=social)
@@ -14,10 +14,10 @@ Download profiles, posts, reels, and hashtags using [`instaloader`](https://gith
 
 ## Overview
 
-**InstaLoaderApp** uses Jetpack Compose, foreground downloads with notifications, and instaloader 4.15.1 via Chaquopy. Files save to **`Downloads/InstaLoaderApp/`** by default (changeable in Settings → Storage).
+**InstaLoaderApp** is a Jetpack Compose app that runs the engines on the phone through Chaquopy. Files save to **`Downloads/InstaLoaderApp/`** by default (changeable in Settings → Save location).
 
 > [!TIP]
-> Login is optional — only needed for private content, stories, highlights, or comments.
+> Instagram shows only some posts to logged-out visitors. Profiles, stories, highlights and most reels need a login.
 
 ---
 
@@ -35,11 +35,18 @@ Download profiles, posts, reels, and hashtags using [`instaloader`](https://gith
 
 ## Features
 
-- Profiles, single post/reel URLs, and hashtags
-- Live progress (done / left / failed) + notification
-- Full Instaloader settings (media, metadata, filters, naming, resume)
-- Optional login with 2FA; on-device only (session file in private app storage, username in encrypted settings)
-- Public download folder + custom location presets
+- Profiles, posts, reels, stories, highlights and hashtags; paste a link or share it from Instagram
+- Three engines, chosen in Settings and updatable in the app from PyPI (hash-checked, with a way back to the built-in version)
+- Download queue and history, with retry, resume and a file view per download
+- Pick what to take from a profile: posts, reels, stories, highlights, tagged posts, how many, and since when
+- Log in on Instagram's own page (or import a `cookies.txt`); the login is stored encrypted on the phone
+- No storage permission needed for the default folder on Android 10 and newer
+
+| Engine | Good for | Login |
+| --- | --- | --- |
+| Instaloader (default) | Everything | Needed for most content |
+| gallery-dl | Everything | Always needed |
+| yt-dlp | Videos from posts, reels and stories | Needed for most content |
 
 ---
 
@@ -47,7 +54,7 @@ Download profiles, posts, reels, and hashtags using [`instaloader`](https://gith
 
 [<img src="https://github.com/machiav3lli/oandbackupx/blob/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" alt="Get it on GitHub" height="80">](https://github.com/AzeemIdrisi/InstaLoaderApp/releases/latest)
 
-Install the APK, then on first download grant **All files access** (Android 11+) and **Notifications** (Android 13+) when prompted.
+Install the APK. **Notifications** (Android 13+) are asked for after the first download. **All files access** is only needed if you pick your own folder.
 
 ---
 
@@ -59,8 +66,8 @@ Install the APK, then on first download grant **All files access** (Android 11+)
 | Post / reel URL | `https://instagram.com/p/…` | `Downloads/InstaLoaderApp/posts/`         |
 | Hashtag         | `#travel`                   | `Downloads/InstaLoaderApp/hashtag_<tag>/` |
 
-1. Enter a username, URL, or hashtag → **Start download**.
-2. For posts/reels, copy the link from Instagram and paste into the app.
+1. Paste a link, or type a username or #hashtag, then tap **Download**.
+2. Or tap Share on a post in Instagram and choose InstaLoaderApp.
 
 > [!WARNING]
 > Large profiles can take a long time. Instagram may restrict accounts used for automated downloading — use a secondary account at your own risk if you log in.
@@ -80,7 +87,11 @@ Set `sdk.dir` in `local.properties`, then:
 ./gradlew installDebug
 ```
 
-Requires Android Studio, JDK 17, and Python 3 for Chaquopy. See `app/build.gradle` for `buildPython` path.
+Requires JDK 17, the Android SDK and Python 3.15 for Chaquopy. If `python3.15` is not on your PATH, set `chaquopy.buildPython` in `local.properties`.
+
+```
+./gradlew test pythonUnitTest lintDebug
+```
 
 ---
 

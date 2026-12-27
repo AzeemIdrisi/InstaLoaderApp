@@ -2,7 +2,7 @@
 <resources>
     <string name="login_title">Instagram account</string>
     <string name="login_headline">Log in to Instagram</string>
-    <string name="login_why">Optional. Needed for stories, highlights and private accounts you follow.</string>
+    <string name="login_why">Instagram shows only some posts to logged-out visitors. Profiles, stories, highlights and most reels need a login.</string>
     <string name="login_privacy">You log in on Instagram\'s own page. The app never sees your password, and your login stays on this phone.</string>
     <string name="login_risk">Instagram can restrict or ban accounts used for downloading. Use a spare account.</string>
     <string name="login_button">Log in on instagram.com</string>

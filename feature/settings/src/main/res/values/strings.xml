@@ -32,7 +32,7 @@
 
     <string name="set_engine_intro">The engine is the tool that does the downloading. If you\'re not sure, keep Instaloader.</string>
     <string name="set_engine_for">Choose an engine that can download %1$s.</string>
-    <string name="set_engine_instaloader">Profiles, posts, reels, stories, highlights and hashtags. Public posts work without a login.</string>
+    <string name="set_engine_instaloader">Profiles, posts, reels, stories, highlights and hashtags. Some public posts work without a login.</string>
     <string name="set_engine_gallery_dl">Profiles, posts, reels, stories, highlights and hashtags. Always needs a login.</string>
     <string name="set_engine_yt_dlp">Videos from single posts, reels and stories. No photos or profiles.</string>
     <string name="set_works_with_link">Works with this link</string>

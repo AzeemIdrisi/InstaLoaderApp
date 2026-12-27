@@ -1,6 +1,7 @@
 package com.alphacorp.instaloader.core.storage
 
 import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Build
@@ -100,7 +101,7 @@ internal class MediaStorePublisher(
                 }
             }
             owned.forEach { id ->
-                resolver.delete(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY, id), null, null)
+                resolver.delete(ContentUris.withAppendedId(collection, id), null, null)
             }
         } catch (_: RuntimeException) {
             // Worst case the new file gets a numbered name; the download still succeeds.

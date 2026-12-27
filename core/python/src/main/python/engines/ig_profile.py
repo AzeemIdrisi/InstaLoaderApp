@@ -87,7 +87,11 @@ def _fetch_web_profile_info(loader: Any, username: str) -> Dict[str, Any]:
     status = response.status_code
     detail = f"web_profile_info answered {status} for {username}"
     if status == 404:
-        raise common.EngineError(common.NOT_FOUND, detail)
+        # A missing account is answered in JSON. The generic "Page Not Found" web page means the
+        # endpoint is closed to this visitor, which says nothing about the account.
+        if "json" in (response.headers.get("Content-Type") or "").lower():
+            raise common.EngineError(common.NOT_FOUND, detail)
+        raise common.EngineError(common.UNKNOWN if logged_in else common.LOGIN_REQUIRED, detail)
     if status == 429:
         raise common.EngineError(common.RATE_LIMITED, detail)
     body = response.text[:2000].lower()
