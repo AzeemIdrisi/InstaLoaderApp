@@ -13,6 +13,7 @@ import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.alphacorp.instaloader.core.common.IoDispatcher
@@ -67,68 +68,58 @@ class MediaStoreDownloadStorage @Inject constructor(
             StorageAccess.NEEDS_ALL_FILES_ACCESS ->
                 throw FolderUnavailableException(context.getString(R.string.storage_error_all_files_access))
         }
-        when (target.mode) {
-            StorageMode.STAGED_MEDIA_STORE ->
-                OutputLocation(createStagingDir(job.id), staged = true, target.displayRoot, createPrivateDir(job.id))
-            StorageMode.LEGACY_PUBLIC, StorageMode.CUSTOM -> {
-                ensureWritableDir(target.dir)
-                OutputLocation(target.dir, staged = false, target.displayRoot, createPrivateDir(job.id))
-            }
+        val destination = target.dir.takeIf { target.mode != StorageMode.STAGED_MEDIA_STORE }
+        // Better to find out now than after the first file has been downloaded.
+        destination?.let(::ensureWritableDir)
+        OutputLocation(createStagingDir(job.id), destination, target.displayRoot, createPrivateDir(job.id))
+    }
+
+    override suspend fun publish(
+        location: OutputLocation,
+        file: File,
+        mediaType: MediaType,
+        olderCopies: Set<String>,
+    ): PublishedFile = withContext(io) {
+        if (!file.isFile) {
+            throw FileNotSavedException(context.getString(R.string.storage_error_file_missing, file.name))
+        }
+        val relativeDir = try {
+            StoragePaths.relativeDir(location.workDir, file)
+        } catch (e: IllegalArgumentException) {
+            throw FileNotSavedException(context.getString(R.string.storage_error_outside_work_dir, file.name), e)
+        }
+        val displayFolder = StoragePaths.joinDisplay(location.displayRoot, relativeDir)
+        val coroutineContext = currentCoroutineContext()
+        val checkCancelled = { coroutineContext.ensureActive() }
+        val destination = location.destination
+        if (destination == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            publishToMediaStore(file, relativeDir, displayFolder, olderCopies, checkCancelled)
+        } else {
+            publishToFolder(file, File(destination ?: publicAppDir(), relativeDir), displayFolder, olderCopies, checkCancelled)
         }
     }
 
-    override suspend fun publish(location: OutputLocation, file: File, mediaType: MediaType): PublishedFile =
-        withContext(io) {
-            if (!file.isFile) {
-                throw FolderUnavailableException(context.getString(R.string.storage_error_file_missing, file.name))
-            }
-            val relativeDir = try {
-                StoragePaths.relativeDir(location.workDir, file)
-            } catch (_: IllegalArgumentException) {
-                throw FolderUnavailableException(
-                    context.getString(R.string.storage_error_outside_work_dir, file.name),
-                )
-            }
-            val displayFolder = StoragePaths.joinDisplay(location.displayRoot, relativeDir)
-            if (location.staged) {
-                publishStaged(file, relativeDir, displayFolder)
-            } else {
-                MediaScannerConnection.scanFile(
-                    context,
-                    arrayOf(file.absolutePath),
-                    arrayOf(mimeTypeFor(file.name) ?: StoragePaths.MIME_UNKNOWN),
-                    null,
-                )
-                PublishedFile(
-                    ref = file.absolutePath,
-                    displayName = file.name,
-                    bytes = file.length(),
-                    displayFolder = displayFolder,
-                    folderRef = (file.parentFile ?: location.workDir).absolutePath,
-                )
-            }
-        }
-
-    private suspend fun publishStaged(file: File, relativeDir: String, displayFolder: String): PublishedFile {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            // Staging is only handed out on Android 10+; a staged location here is a caller error.
-            throw FolderUnavailableException(
-                context.getString(R.string.storage_error_save_failed, file.name, displayFolder, ""),
-            )
-        }
-        val coroutineContext = currentCoroutineContext()
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun publishToMediaStore(
+        file: File,
+        relativeDir: String,
+        displayFolder: String,
+        olderCopies: Set<String>,
+        checkCancelled: () -> Unit,
+    ): PublishedFile {
         val entry = try {
-            MediaStorePublisher(context.contentResolver, context.packageName).publish(
+            MediaStorePublisher(context.contentResolver).publish(
                 file = file,
                 relativeDir = relativeDir,
                 mimeType = mimeTypeFor(file.name) ?: StoragePaths.MIME_UNKNOWN,
-                checkCancelled = { coroutineContext.ensureActive() },
+                olderCopies = olderCopies,
+                checkCancelled = checkCancelled,
             )
         } catch (_: PublishFailure.NoSpace) {
             throw StorageFullException()
         } catch (e: PublishFailure.Unavailable) {
-            throw FolderUnavailableException(
-                context.getString(R.string.storage_error_save_failed, file.name, displayFolder, e.reason),
+            throw FileNotSavedException(
+                context.getString(R.string.storage_error_save_failed, file.name, displayFolder, e.reason), e,
             )
         }
         // Left for cleanUp when it cannot be removed now.
@@ -139,13 +130,45 @@ class MediaStoreDownloadStorage @Inject constructor(
             bytes = entry.bytes,
             displayFolder = displayFolder,
             folderRef = File(publicAppDir(), relativeDir).absolutePath,
+            replaced = entry.replaced,
+        )
+    }
+
+    private fun publishToFolder(
+        file: File,
+        folder: File,
+        displayFolder: String,
+        olderCopies: Set<String>,
+        checkCancelled: () -> Unit,
+    ): PublishedFile {
+        val target = try {
+            StoragePaths.moveInto(file, folder, { it.absolutePath in olderCopies }, checkCancelled)
+        } catch (e: IOException) {
+            if (StoragePaths.isNoSpaceMessage(e.message)) throw StorageFullException()
+            // Tells a lost folder, which ends the job, from a problem with this one file.
+            ensureWritableDir(folder)
+            throw FileNotSavedException(
+                context.getString(R.string.storage_error_save_failed, file.name, displayFolder, e.message.orEmpty()), e,
+            )
+        }
+        MediaScannerConnection.scanFile(
+            context,
+            arrayOf(target.absolutePath),
+            arrayOf(mimeTypeFor(target.name) ?: StoragePaths.MIME_UNKNOWN),
+            null,
+        )
+        return PublishedFile(
+            ref = target.absolutePath,
+            displayName = target.name,
+            bytes = target.length(),
+            displayFolder = displayFolder,
+            folderRef = folder.absolutePath,
         )
     }
 
     override suspend fun cleanUp(location: OutputLocation) {
         withContext(io) {
             location.privateDir.deleteRecursively()
-            if (!location.staged) return@withContext
             val dir = canonicalOrNull(location.workDir) ?: return@withContext
             // Only ever delete below a staging root, whatever the caller passed in.
             val insideStaging = stagingRoots().mapNotNull(::canonicalOrNull).any { root ->
@@ -252,6 +275,9 @@ class MediaStoreDownloadStorage @Inject constructor(
         val path = if (parsed.path.isEmpty()) root else "$root/${parsed.path}"
         return FolderChoice.Accepted(path = path, display = displayPath(path))
     }
+
+    override val supportsCustomFolder: Boolean
+        get() = StoragePaths.supportsCustomFolder(Build.VERSION.SDK_INT)
 
     override fun allFilesAccessIntent(): Intent? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

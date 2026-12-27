@@ -65,7 +65,13 @@ class RoomJobRepository @Inject constructor(
     override suspend fun lastFinishedFor(targetKey: String): DownloadJob? =
         jobs.lastFinishedFor(targetKey)?.toModel()
 
-    override suspend fun enqueue(target: DownloadTarget, choices: DownloadChoices, engine: EngineId): Long =
+    override suspend fun enqueue(
+        target: DownloadTarget,
+        choices: DownloadChoices,
+        engine: EngineId,
+        force: Boolean,
+        thorough: Boolean,
+    ): Long =
         jobs.enqueue(
             JobEntity(
                 targetKey = target.key,
@@ -76,6 +82,8 @@ class RoomJobRepository @Inject constructor(
                 queueOrder = 0,
                 owner = ownerOf(target),
                 createdAt = clock.now(),
+                force = force,
+                thorough = thorough,
             ),
         )
 
@@ -110,7 +118,15 @@ class RoomJobRepository @Inject constructor(
             now = clock.now(),
         )
 
-    override suspend fun markOrphansInterrupted() = jobs.markOrphansInterrupted(ErrorCode.INTERRUPTED)
+    override suspend fun markStopping(jobId: Long) = jobs.markStopping(jobId)
+
+    override suspend fun recoverOrphans(maxAttempts: Int) = jobs.recoverOrphans(maxAttempts, clock.now())
+
+    override suspend fun postpone(jobId: Long, reason: ErrorCode?, countAttempt: Boolean) =
+        jobs.postpone(jobId, reason, if (countAttempt) 1 else 0)
+
+    override suspend fun setWaitingForNetwork(waiting: Boolean) =
+        jobs.setWaitingReason(if (waiting) ErrorCode.NETWORK else null)
 
     override suspend fun requeue(jobId: Long, engine: EngineId) = jobs.requeue(jobId, engine)
 
@@ -137,13 +153,22 @@ class RoomJobRepository @Inject constructor(
     override fun problems(jobId: Long): Flow<List<JobProblem>> =
         jobs.observeProblems(jobId).map { list -> list.map { it.toModel() } }.distinctUntilChanged()
 
-    override suspend fun knownMediaIds(targetKey: String): Set<String> {
-        val refs = savedItemDao.refsForTarget(targetKey)
+    override suspend fun knownMediaIds(targetKey: String, jobId: Long?): Set<String> {
+        val refs = if (jobId == null) {
+            savedItemDao.refsForTarget(targetKey)
+        } else {
+            savedItemDao.refsForJob(targetKey, jobId)
+        }
         if (refs.isEmpty()) return emptySet()
         return withContext(io) { stillSavedMediaIds(refs, files) }
     }
 
-    override suspend fun forgetSavedItems(targetKey: String) = savedItemDao.deleteForTarget(targetKey)
+    override suspend fun savedRefs(targetKey: String, mediaId: String): Set<String> =
+        savedItemDao.refsOf(targetKey, mediaId).toSet()
+
+    override suspend fun forgetRefs(refs: Set<String>) {
+        if (refs.isNotEmpty()) savedItemDao.deleteRefs(refs)
+    }
 
     private suspend fun deleteThumbs(paths: List<String>) {
         if (paths.isEmpty()) return
@@ -173,14 +198,20 @@ internal fun ownerOf(target: DownloadTarget): String? = when (target) {
 }
 
 /**
- * Media ids that still count as saved. An id with photo or video files counts while at least one
- * of those files exists, so a deleted caption or metadata file alone does not cause a new
- * download; an id that only ever had other files counts while any of them exists.
+ * Media ids that still count as saved: at least one of their photos or videos exists. When a video
+ * was saved, its cover alone does not count. Captions and other files never do, including those
+ * that older versions recorded under the id of their post.
  */
-internal fun stillSavedMediaIds(refs: List<SavedRef>, files: FileExistenceChecker): Set<String> =
-    refs.groupBy(SavedRef::mediaId)
+internal fun stillSavedMediaIds(refs: List<SavedRef>, files: FileExistenceChecker): Set<String> {
+    val media = refs.filter { it.mediaType != MediaType.OTHER && SIDE_FILE_MARK !in it.mediaId }
+    val present = files.existing(media.map { it.ref })
+    return media.groupBy(SavedRef::mediaId)
         .filterValues { group ->
-            val media = group.filter { it.mediaType != MediaType.OTHER }
-            (media.ifEmpty { group }).any { files.exists(it.ref) }
+            val videos = group.filter { it.mediaType == MediaType.VIDEO }
+            videos.ifEmpty { group }.any { it.ref in present }
         }
         .keys
+}
+
+/** Same as SIDE_FILE_MARK in engines/common.py. */
+private const val SIDE_FILE_MARK = '#'

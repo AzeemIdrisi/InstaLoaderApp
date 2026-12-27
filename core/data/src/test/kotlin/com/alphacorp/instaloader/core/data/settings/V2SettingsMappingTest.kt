@@ -90,15 +90,15 @@ class V2SettingsMappingTest {
     }
 
     @Test
-    fun timeoutIsClampedAndTheOldDefaultBecomesSixty() {
-        assertEquals(60, mapV2Timeout(300))
+    fun timeoutIsClampedAndTheOldDefaultBecomesTheNewOne() {
+        assertEquals(20, mapV2Timeout(300))
         assertEquals(10, mapV2Timeout(0))
         assertEquals(10, mapV2Timeout(-5))
         assertEquals(10, mapV2Timeout(10))
-        assertEquals(299, mapV2Timeout(299))
-        assertEquals(300, mapV2Timeout(900))
-        assertEquals(60, mapV2Settings(mapOf("request_timeout" to 300)).options.timeoutSeconds)
-        assertEquals(120, mapV2Settings(mapOf("request_timeout" to 120)).options.timeoutSeconds)
+        assertEquals(45, mapV2Timeout(45))
+        assertEquals(60, mapV2Timeout(900))
+        assertEquals(20, mapV2Settings(mapOf("request_timeout" to 300)).options.timeoutSeconds)
+        assertEquals(60, mapV2Settings(mapOf("request_timeout" to 120)).options.timeoutSeconds)
     }
 
     @Test

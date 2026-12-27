@@ -1,5 +1,6 @@
 package com.alphacorp.instaloader.core.data.settings
 
+import com.alphacorp.instaloader.core.model.DownloadOptions
 import com.alphacorp.instaloader.core.model.AppSettings
 import com.alphacorp.instaloader.core.model.ProfileSection
 
@@ -10,8 +11,6 @@ internal object V2Stores {
 }
 
 internal const val V2_TIMEOUT_DEFAULT = 300
-internal const val MIN_TIMEOUT_SECONDS = 10
-internal const val MAX_TIMEOUT_SECONDS = 300
 
 private val V2_SECTION_KEYS = linkedMapOf(
     "posts" to ProfileSection.POSTS,
@@ -70,6 +69,8 @@ fun mapV2Settings(old: Map<String, Any?>, base: AppSettings = AppSettings()): Ap
 
 /** The old default of 300 seconds was far too long; everything else is kept within range. */
 internal fun mapV2Timeout(seconds: Int): Int =
-    if (seconds == V2_TIMEOUT_DEFAULT) DEFAULT_TIMEOUT_SECONDS else seconds.coerceIn(MIN_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS)
+    if (seconds == V2_TIMEOUT_DEFAULT) DownloadOptions.DEFAULT_TIMEOUT_SECONDS else allowedTimeout(seconds)
 
-private const val DEFAULT_TIMEOUT_SECONDS = 60
+/** Earlier versions allowed several minutes, which is also how long a cancelled request would hang. */
+internal fun allowedTimeout(seconds: Int): Int =
+    seconds.coerceIn(DownloadOptions.MIN_TIMEOUT_SECONDS, DownloadOptions.MAX_TIMEOUT_SECONDS)

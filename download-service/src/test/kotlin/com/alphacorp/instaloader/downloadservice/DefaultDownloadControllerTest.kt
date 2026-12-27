@@ -3,6 +3,7 @@ package com.alphacorp.instaloader.downloadservice
 import com.alphacorp.instaloader.core.model.DownloadChoices
 import com.alphacorp.instaloader.core.model.DownloadTarget
 import com.alphacorp.instaloader.core.model.EngineId
+import com.alphacorp.instaloader.core.model.ErrorCode
 import com.alphacorp.instaloader.core.model.JobStatus
 import com.alphacorp.instaloader.engine.api.EngineRegistry
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -11,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,15 +21,16 @@ class DefaultDownloadControllerTest {
     private val jobs = FakeJobRepository()
     private val settings = FakeSettingsRepository()
     private val listener = RecordingListener()
+    private val network = FakeNetwork()
     private var starts = 0
     private val profile = DownloadTarget.Profile("nasa")
 
     private fun TestScope.controller(): DefaultDownloadController {
         val runner = QueueRunner(
             jobs, FakeSessionRepository(), settings, FakeStorage(), EngineRegistry(setOf(FakeEngine())),
-            { 0L }, listener, SilentLog,
+            { 0L }, network, listener, SilentLog,
         )
-        return DefaultDownloadController(jobs, settings, runner, { starts++ }, listener, this, SilentLog)
+        return DefaultDownloadController(jobs, settings, runner, { starts++ }, listener, network, this, SilentLog)
     }
 
     @Test
@@ -67,17 +70,49 @@ class DefaultDownloadControllerTest {
     }
 
     @Test
-    fun `download again forgets saved files and queues a new job`() = runTest {
+    fun `download again queues a forced job and keeps what is known`() = runTest {
         val choices = DownloadChoices(limit = 3)
         val id = jobs.enqueue(profile, choices, EngineId.INSTALOADER)
         jobs.setStatus(id, JobStatus.FINISHED)
 
-        controller().downloadAgain(id)
+        assertEquals(EnqueueResult.Queued(id + 1), controller().downloadAgain(id))
 
-        assertEquals(listOf(profile.key), jobs.forgotten)
+        assertTrue(jobs.forgotten.isEmpty())
         assertEquals(JobStatus.FINISHED, jobs.job(id).status)
         assertEquals(choices, jobs.job(id + 1).choices)
-        assertEquals(JobStatus.QUEUED, jobs.job(id + 1).status)
+        assertTrue(jobs.job(id + 1).force)
+        assertEquals(EnqueueResult.AlreadyQueued(id + 1), controller().downloadAgain(id))
+        assertNull(controller().downloadAgain(99))
+    }
+
+    @Test
+    fun `only a repeat of a complete download may stop early`() = runTest {
+        val controller = controller()
+        controller.enqueue(profile, DownloadChoices(limit = 50))
+        assertTrue(jobs.job(1).thorough)
+        jobs.setStatus(1, JobStatus.FINISHED)
+
+        controller.enqueue(profile, DownloadChoices(limit = 50))
+        assertFalse(jobs.job(2).thorough)
+        jobs.setStatus(2, JobStatus.FINISHED)
+
+        controller.enqueue(profile, DownloadChoices(limit = null))
+        assertTrue(jobs.job(3).thorough)
+        jobs.setStatus(3, JobStatus.FINISHED)
+
+        controller.retryMissing(3)
+        assertTrue(jobs.job(4).thorough)
+    }
+
+    @Test
+    fun `waiting jobs say so while offline`() = runTest {
+        network.isOnline.value = false
+
+        controller().enqueue(profile, DownloadChoices())
+        runCurrent()
+
+        assertEquals(ErrorCode.NETWORK, jobs.job(1).errorCode)
+        assertEquals(1, starts)
     }
 
     @Test
@@ -96,7 +131,16 @@ class DefaultDownloadControllerTest {
         assertTrue(gate.runAgain())
         assertFalse(gate.runAgain())
         assertTrue(gate.requestStart())
-        gate.hostStopped()
+        assertFalse(gate.hostStopped())
         assertTrue(gate.requestStart())
+    }
+
+    @Test
+    fun `a kick that arrives while the host is being stopped is not lost`() {
+        val gate = WorkerGate()
+        gate.requestStart()
+        gate.requestStart()
+        assertTrue(gate.hostStopped())
+        assertFalse(gate.hostStopped())
     }
 }

@@ -12,8 +12,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /** Keeps the process alive while the queue runs on Android 13 and below. */
@@ -29,7 +31,7 @@ class QueueForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
-    private var observing = false
+    private var observing: Job? = null
     private var lastStartId = 0
 
     override fun onCreate() {
@@ -49,6 +51,8 @@ class QueueForegroundService : Service() {
             return START_NOT_STICKY
         }
         observe()
+        // Held for as long as the queue runs, including between jobs and while one is prepared.
+        acquireWakeLock()
         worker.start(this) { stopIfIdle() }
         return START_NOT_STICKY
     }
@@ -57,12 +61,12 @@ class QueueForegroundService : Service() {
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     override fun onTimeout(startId: Int, fgsType: Int) {
         log.warn("The download service reached Android's time limit")
-        worker.stop(this)
+        worker.stop(this, StopMode.FINAL)
         stopIfIdle()
     }
 
     override fun onDestroy() {
-        worker.stop(this)
+        worker.stop(this, StopMode.REQUEUE)
         scope.cancel()
         releaseWakeLock()
         super.onDestroy()
@@ -84,14 +88,12 @@ class QueueForegroundService : Service() {
     }
 
     private fun observe() {
-        if (observing) return
-        observing = true
-        scope.launch { reporter.report() }
-        scope.launch {
-            try {
-                runner.active.collect { jobId -> if (jobId != null) acquireWakeLock() else releaseWakeLock() }
-            } finally {
-                releaseWakeLock()
+        if (observing?.isActive == true) return
+        observing = scope.launch {
+            launch { reporter.report() }
+            // Waiting for a connection can take hours; the phone may sleep meanwhile.
+            combine(runner.active, runner.waitingForNetwork) { _, waiting -> waiting }.collect { waiting ->
+                if (waiting) releaseWakeLock() else acquireWakeLock()
             }
         }
     }
@@ -99,6 +101,8 @@ class QueueForegroundService : Service() {
     /** Called on the main thread. A newer start command keeps the service alive. */
     private fun stopIfIdle() {
         if (worker.isRunning) return
+        // First, or a last update would bring the notification back after it was removed.
+        observing?.cancel()
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelfResult(lastStartId)

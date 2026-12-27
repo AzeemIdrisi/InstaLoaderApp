@@ -48,23 +48,29 @@ class QueueJobService : JobService() {
                 jobFinished(params, false)
             }
         }
-        // False only while a worker stopped a moment ago is still recording its job.
+        // False only while a worker stopped a moment ago is still recording its job. It schedules a
+        // new job as soon as it is done.
         if (!started) return false
         current = params
         reporting = scope.launch { reporter.report() }
         return true
     }
 
-    /** The system or the user stopped the transfer: the running job becomes resumable. */
+    /** Returns true to have the system start the transfer again when it can. */
     override fun onStopJob(params: JobParameters): Boolean {
+        val mode = when (params.stopReason) {
+            JobParameters.STOP_REASON_USER, JobParameters.STOP_REASON_CANCELLED_BY_APP -> StopMode.FINAL
+            JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> StopMode.REQUEUE_FOR_NETWORK
+            else -> StopMode.REQUEUE
+        }
         if (current === params) current = null
         stopReporting()
-        worker.stop(params)
-        return false
+        worker.stop(params, mode)
+        return mode != StopMode.FINAL
     }
 
     override fun onDestroy() {
-        current?.let(worker::stop)
+        current?.let { worker.stop(it, StopMode.REQUEUE) }
         current = null
         scope.cancel()
         super.onDestroy()

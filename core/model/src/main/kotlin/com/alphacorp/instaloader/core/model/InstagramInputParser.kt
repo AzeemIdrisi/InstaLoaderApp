@@ -1,5 +1,9 @@
 package com.alphacorp.instaloader.core.model
 
+import java.net.URLDecoder
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
 /** Result of reading what the user typed, pasted or shared. */
 sealed interface ParsedInput {
     data class Recognised(val target: DownloadTarget) : ParsedInput
@@ -39,7 +43,7 @@ object InstagramInputParser {
         val host = match.groupValues[1].lowercase()
         val segments = match.groupValues[2]
             .substringBefore('?').substringBefore('#')
-            .split('/').filter { it.isNotEmpty() }
+            .split('/').filter { it.isNotEmpty() }.map(::decode)
 
         if (segments.isEmpty()) return ParsedInput.NotRecognised
         // Short links never reveal their type; an engine resolves them when the job starts.
@@ -51,6 +55,9 @@ object InstagramInputParser {
 
         return when {
             first == "share" -> recognised(DownloadTarget.Link(normalise(url)))
+            first == "s" -> highlightOf(second)?.let(::recognised) ?: ParsedInput.NotRecognised
+            // instagram.com/reels/audio/<id>/ lists the reels that use a sound.
+            first in REEL_PATHS && second == "audio" -> ParsedInput.NotRecognised
             first == "p" && isShortcode(second) -> recognised(DownloadTarget.Post(second!!))
             first in REEL_PATHS && isShortcode(second) -> recognised(DownloadTarget.Reel(second!!))
             first == "explore" && second == "tags" && third != null && HASHTAG.matches(third) ->
@@ -71,11 +78,30 @@ object InstagramInputParser {
         }
     }
 
+    /** The app shares highlights as /s/<base64 of "highlight:ID">. */
+    @OptIn(ExperimentalEncodingApi::class)
+    private fun highlightOf(encoded: String?): DownloadTarget.Highlight? {
+        val text = try {
+            Base64.UrlSafe.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(encoded.orEmpty()).decodeToString()
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return text.removePrefix("highlight:")
+            .takeIf { text.startsWith("highlight:") && it.isNotEmpty() && it.all(Char::isDigit) }
+            ?.let(DownloadTarget::Highlight)
+    }
+
+    private fun decode(segment: String): String = try {
+        URLDecoder.decode(segment.replace("+", "%2B"), "UTF-8")
+    } catch (_: IllegalArgumentException) {
+        segment
+    }
+
     private fun normalise(url: String): String =
         if (url.startsWith("http", ignoreCase = true)) url else "https://$url"
 
     private fun isUsername(value: String): Boolean =
-        value.length in 1..30 && USERNAME.matches(value) && value !in RESERVED_PATHS
+        value.length in 1..30 && USERNAME.matches(value) && value !in RESERVED_PATHS && value !in OWN_HOSTS
 
     private fun isShortcode(value: String?): Boolean = value != null && SHORTCODE.matches(value)
 
@@ -88,12 +114,14 @@ object InstagramInputParser {
         RegexOption.IGNORE_CASE,
     )
     private val USERNAME = Regex("""[a-z0-9._]+""")
-    private val HASHTAG = Regex("""[\p{L}\p{N}_]{1,100}""")
+    private val HASHTAG = Regex("""[\p{L}\p{M}\p{N}_]{1,100}""")
     private val SHORTCODE = Regex("""[A-Za-z0-9_-]{5,}""")
     private val REEL_PATHS = setOf("reel", "reels", "tv")
     private val PROFILE_TABS = setOf("reels", "tagged", "saved", "feed", "channel")
+    /** Typed without a path, these look like usernames. */
+    private val OWN_HOSTS = setOf("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am")
     private val RESERVED_PATHS = setOf(
         "p", "reel", "reels", "tv", "stories", "explore", "accounts", "direct", "about", "legal",
-        "api", "developer", "privacy", "share", "challenge", "web", "emails", "graphql", "static",
+        "api", "developer", "privacy", "share", "challenge", "web", "emails", "graphql", "static", "s",
     )
 }

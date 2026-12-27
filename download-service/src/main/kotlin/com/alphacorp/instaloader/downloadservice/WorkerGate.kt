@@ -41,10 +41,15 @@ class WorkerGate @Inject constructor() {
         return false
     }
 
-    /** The host could not start or was stopped by the system. */
+    /**
+     * The host could not start or was stopped by the system. True when a kick arrived meanwhile and
+     * nobody has seen to it, so the caller must start a new host.
+     */
     @Synchronized
-    fun hostStopped() {
+    fun hostStopped(): Boolean {
+        val missed = again
         active = false
         again = false
+        return missed
     }
 }

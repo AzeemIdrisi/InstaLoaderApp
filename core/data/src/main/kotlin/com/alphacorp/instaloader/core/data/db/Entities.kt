@@ -1,5 +1,6 @@
 package com.alphacorp.instaloader.core.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -42,6 +43,11 @@ data class JobEntity(
     val createdAt: Long,
     val startedAt: Long? = null,
     val finishedAt: Long? = null,
+    @ColumnInfo(defaultValue = "0") val force: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val thorough: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val attempts: Int = 0,
+    /** Items saved by earlier runs of this job; the engine counts from zero each time. */
+    @ColumnInfo(defaultValue = "0") val savedBefore: Int = 0,
 )
 
 /**
@@ -107,6 +113,9 @@ fun JobEntity.toModel(): DownloadJob = DownloadJob(
     createdAt = createdAt,
     startedAt = startedAt,
     finishedAt = finishedAt,
+    force = force,
+    thorough = thorough,
+    attempts = attempts,
 )
 
 fun SavedItemEntity.toModel(): SavedItem = SavedItem(

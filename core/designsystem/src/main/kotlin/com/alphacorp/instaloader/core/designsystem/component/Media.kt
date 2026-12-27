@@ -98,7 +98,7 @@ fun DownloadJob.statusVisual(): StatusVisual = when (status) {
         if (errorCode == ErrorCode.NETWORK) AppIcon.WifiOff else AppIcon.Schedule,
         StatusTone.NEUTRAL,
     )
-    JobStatus.RUNNING, JobStatus.SAVING -> StatusVisual(null, StatusTone.NEUTRAL)
+    JobStatus.RUNNING, JobStatus.SAVING, JobStatus.STOPPING -> StatusVisual(null, StatusTone.NEUTRAL)
     JobStatus.FINISHED -> StatusVisual(AppIcon.CheckCircle, StatusTone.NEUTRAL)
     JobStatus.FINISHED_WITH_PROBLEMS -> StatusVisual(AppIcon.Warning, StatusTone.NEUTRAL)
     // Not the pause icon: it would promise a pause control the app does not have.

@@ -20,6 +20,13 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import com.alphacorp.instaloader.core.model.Session
+import com.alphacorp.instaloader.core.model.SessionCookie
+import com.alphacorp.instaloader.core.storage.FileNotSavedException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,11 +38,13 @@ class QueueRunnerTest {
     private val jobs = FakeJobRepository()
     private val sessions = FakeSessionRepository()
     private val storage = FakeStorage()
+    private val settings = FakeSettingsRepository()
+    private val network = FakeNetwork()
     private val engine = FakeEngine()
     private val listener = RecordingListener()
     private var now = 1_000L
     private val runner = QueueRunner(
-        jobs, sessions, FakeSettingsRepository(), storage, EngineRegistry(setOf(engine)), { now }, listener, SilentLog,
+        jobs, sessions, settings, storage, EngineRegistry(setOf(engine)), { now }, network, listener, SilentLog,
     )
 
     private suspend fun queue(username: String = "nasa"): Long =
@@ -146,13 +155,15 @@ class QueueRunnerTest {
     @Test
     fun `expired login fails the job and marks the session`() = runTest {
         val id = queue()
+        val session = Session("me", "1", listOf(SessionCookie("sessionid", "x")))
+        sessions.current = session
         engine.script = { emit(EngineEvent.Failed(ErrorCode.LOGIN_EXPIRED, "401")) }
 
         runner.runQueue()
 
         assertEquals(JobStatus.FAILED, jobs.job(id).status)
         assertEquals("401", jobs.job(id).errorDetail)
-        assertTrue(sessions.expired)
+        assertEquals(session, sessions.expired)
     }
 
     @Test
@@ -160,14 +171,14 @@ class QueueRunnerTest {
         val id = queue()
         engine.script = {
             emit(EngineEvent.Progress(Counts(saved = 3)))
-            emit(EngineEvent.Failed(ErrorCode.NETWORK))
+            emit(EngineEvent.Failed(ErrorCode.NOT_FOUND))
         }
 
         runner.runQueue()
 
-        assertEquals(ErrorCode.NETWORK, jobs.job(id).errorCode)
+        assertEquals(ErrorCode.NOT_FOUND, jobs.job(id).errorCode)
         assertEquals(3, jobs.job(id).counts.saved)
-        assertFalse(sessions.expired)
+        assertNull(sessions.expired)
     }
 
     @Test
@@ -290,5 +301,206 @@ class QueueRunnerTest {
         assertEquals(1, most)
         assertEquals(2, engine.requests.size)
         assertEquals(1, jobs.orphanCalls)
+    }
+
+    @Test
+    fun `offline the queue waits and then runs by itself`() = runTest {
+        val id = queue()
+        network.isOnline.value = false
+        val worker = launch { runner.runQueue() }
+        runCurrent()
+
+        assertTrue(engine.requests.isEmpty())
+        assertEquals(ErrorCode.NETWORK, jobs.job(id).errorCode)
+        assertTrue(runner.waitingForNetwork.value)
+
+        network.isOnline.value = true
+        worker.join()
+
+        assertEquals(JobStatus.FINISHED, jobs.job(id).status)
+        assertNull(jobs.job(id).errorCode)
+        assertFalse(runner.waitingForNetwork.value)
+    }
+
+    @Test
+    fun `a connection lost for hours uses up no attempts and keeps the counts`() = runTest {
+        val id = queue()
+        var runs = 0
+        engine.script = {
+            if (++runs <= 5) {
+                emit(EngineEvent.Progress(Counts(saved = 1, skipped = runs - 1)))
+                network.isOnline.value = false
+                emit(EngineEvent.Failed(ErrorCode.NETWORK))
+            } else {
+                emit(EngineEvent.Finished(Counts(saved = 1, skipped = 5)))
+            }
+        }
+        val worker = launch { runner.runQueue() }
+        repeat(5) {
+            advanceUntilIdle()
+            network.isOnline.value = true
+        }
+        worker.join()
+
+        assertEquals(JobStatus.FINISHED, jobs.job(id).status)
+        assertEquals(Counts(saved = 6, skipped = 0), jobs.job(id).counts)
+        assertTrue(listener.ended.size == 1)
+    }
+
+    @Test
+    fun `network errors while online give up after three runs and pause the queue`() = runTest {
+        val first = queue("a")
+        val second = queue("b")
+        engine.script = { emit(EngineEvent.Failed(ErrorCode.NETWORK)) }
+
+        runner.runQueue()
+
+        assertEquals(3, engine.requests.size)
+        assertEquals(JobStatus.FAILED, jobs.job(first).status)
+        assertEquals(JobStatus.QUEUED, jobs.job(second).status)
+        assertEquals(ErrorCode.NETWORK, runner.pause.value?.reason)
+    }
+
+    @Test
+    fun `a rate limit fails one job and holds back the others`() = runTest {
+        val first = queue("a")
+        val second = queue("b")
+        engine.script = { request ->
+            if (request.jobId == first) emit(EngineEvent.Failed(ErrorCode.RATE_LIMITED))
+            else emit(EngineEvent.Finished(Counts(saved = 1)))
+        }
+
+        runner.runQueue()
+        runner.runQueue()
+
+        assertEquals(JobStatus.FAILED, jobs.job(first).status)
+        assertEquals(JobStatus.QUEUED, jobs.job(second).status)
+        assertEquals(1, engine.requests.size)
+
+        now += 29 * 60_000
+        runner.refreshPause()
+        assertEquals(ErrorCode.RATE_LIMITED, runner.pause.value?.reason)
+        now += 2 * 60_000
+        runner.refreshPause()
+        runner.runQueue()
+        assertEquals(JobStatus.FINISHED, jobs.job(second).status)
+    }
+
+    @Test
+    fun `an error with nothing waiting does not hold back later downloads`() = runTest {
+        queue()
+        engine.script = { emit(EngineEvent.Failed(ErrorCode.RATE_LIMITED)) }
+
+        runner.runQueue()
+
+        assertNull(runner.pause.value)
+    }
+
+    @Test
+    fun `a system stop that will be repeated puts the job back in its place`() = runTest {
+        val first = queue("a")
+        queue("b")
+        engine.script = {
+            emit(EngineEvent.Progress(Counts(saved = 7)))
+            awaitCancellation()
+        }
+        val worker = launch { runner.runQueue() }
+        runCurrent()
+
+        runner.announceStop(StopMode.REQUEUE_FOR_NETWORK)
+        worker.cancelAndJoin()
+
+        val job = jobs.job(first)
+        assertEquals(JobStatus.QUEUED, job.status)
+        assertEquals(ErrorCode.NETWORK, job.errorCode)
+        assertEquals(7, job.counts.saved)
+        assertEquals(first, jobs.nextQueued()?.id)
+        assertTrue(listener.ended.isEmpty())
+    }
+
+    @Test
+    fun `cancel shows as stopping and frees the target at once`() = runTest {
+        val id = queue()
+        val release = CompletableDeferred<Unit>()
+        engine.script = {
+            try {
+                awaitCancellation()
+            } finally {
+                withContext(NonCancellable) { release.await() }
+            }
+        }
+        val worker = launch { runner.runQueue() }
+        runCurrent()
+
+        runner.cancel(id)
+        runCurrent()
+        assertEquals(JobStatus.STOPPING, jobs.job(id).status)
+        assertNull(jobs.activeJobFor("profile:nasa"))
+
+        release.complete(Unit)
+        worker.join()
+        assertEquals(JobStatus.CANCELLED, jobs.job(id).status)
+    }
+
+    @Test
+    fun `cancelling a resumed job that is waiting keeps its entry and counts`() = runTest {
+        val id = queue()
+        engine.script = {
+            emit(EngineEvent.Progress(Counts(saved = 30)))
+            emit(EngineEvent.Failed(ErrorCode.NOT_FOUND))
+        }
+        runner.runQueue()
+        jobs.requeue(id, EngineId.Default)
+
+        runner.cancel(id)
+
+        assertEquals(JobStatus.CANCELLED, jobs.job(id).status)
+        assertEquals(30, jobs.job(id).counts.saved)
+    }
+
+    @Test
+    fun `stop at saved applies to repeated downloads only`() = runTest {
+        settings.update { it.copy(options = it.options.copy(stopAtSaved = true)) }
+        queue("plain")
+        jobs.enqueue(DownloadTarget.Profile("thorough"), DownloadChoices(), EngineId.Default, thorough = true)
+        val forced = jobs.enqueue(DownloadTarget.Profile("forced"), DownloadChoices(), EngineId.Default, force = true)
+
+        runner.runQueue()
+        jobs.requeue(1, EngineId.Default)
+        runner.runQueue()
+
+        assertEquals(listOf(true, false, false, false), engine.requests.map { it.options.stopAtSaved })
+        assertEquals(listOf(null, null, forced, null), jobs.knownFor)
+    }
+
+    @Test
+    fun `a newer copy takes the place of the older one`() = runTest {
+        engine.script = {
+            emit(file("a.jpg"))
+            emit(EngineEvent.Finished(Counts(saved = 1)))
+        }
+        queue()
+        runner.runQueue()
+        storage.copy = "-2"
+        queue()
+        runner.runQueue()
+
+        assertEquals(listOf("ref/a.jpg-2"), jobs.items.map { it.ref })
+        assertEquals(listOf("ref/a.jpg"), jobs.forgotten)
+    }
+
+    @Test
+    fun `many unsaved files in a row end the job`() = runTest {
+        val id = queue()
+        storage.publishError = FileNotSavedException("broken")
+        engine.script = {
+            repeat(20) { emit(file("$it.jpg")) }
+            emit(EngineEvent.Finished(Counts(saved = 20)))
+        }
+
+        runner.runQueue()
+
+        assertEquals(ErrorCode.FOLDER_UNAVAILABLE, jobs.job(id).errorCode)
+        assertEquals(5, jobs.problemList.size)
     }
 }

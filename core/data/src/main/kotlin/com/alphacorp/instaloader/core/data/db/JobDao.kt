@@ -22,10 +22,11 @@ abstract class JobDao {
     @Query(
         """
         SELECT * FROM jobs
-        WHERE status IN ('QUEUED', 'RUNNING', 'SAVING', 'INTERRUPTED')
+        WHERE status IN ('QUEUED', 'RUNNING', 'SAVING', 'STOPPING', 'INTERRUPTED')
         ORDER BY CASE status
             WHEN 'RUNNING' THEN 0
             WHEN 'SAVING' THEN 0
+            WHEN 'STOPPING' THEN 0
             WHEN 'QUEUED' THEN 1
             ELSE 2
         END, queueOrder, id
@@ -91,7 +92,7 @@ abstract class JobDao {
     @Transaction
     open suspend fun enqueue(job: JobEntity): Long = insert(job.copy(queueOrder = nextQueueOrder()))
 
-    @Query("UPDATE jobs SET status = 'RUNNING', startedAt = :now WHERE id = :jobId")
+    @Query("UPDATE jobs SET status = 'RUNNING', startedAt = :now, errorCode = NULL WHERE id = :jobId")
     abstract suspend fun markRunning(jobId: Long, now: Long)
 
     @Query(
@@ -105,11 +106,12 @@ abstract class JobDao {
     )
     abstract suspend fun updateStarted(jobId: Long, owner: String?, title: String?, total: Int?)
 
+    // The engine meets what earlier runs of this job saved as "skipped"; to the user those are saved.
     @Query(
         """
         UPDATE jobs SET
-            savedCount = :saved,
-            skippedCount = :skipped,
+            savedCount = savedBefore + :saved,
+            skippedCount = MAX(:skipped - savedBefore, 0),
             failedCount = :failed,
             totalCount = COALESCE(:total, totalCount)
         WHERE id = :jobId
@@ -133,8 +135,8 @@ abstract class JobDao {
         """
         UPDATE jobs SET
             status = :status,
-            savedCount = :saved,
-            skippedCount = :skipped,
+            savedCount = savedBefore + :saved,
+            skippedCount = MAX(:skipped - savedBefore, 0),
             failedCount = :failed,
             totalCount = COALESCE(:total, totalCount),
             errorCode = :error,
@@ -155,13 +157,29 @@ abstract class JobDao {
         now: Long,
     )
 
+    @Query("UPDATE jobs SET status = 'STOPPING' WHERE id = :jobId AND status IN ('RUNNING', 'SAVING')")
+    abstract suspend fun markStopping(jobId: Long)
+
+    @Query("UPDATE jobs SET status = 'CANCELLED', finishedAt = :now WHERE status = 'STOPPING'")
+    abstract suspend fun cancelStopping(now: Long)
+
     @Query(
         """
-        UPDATE jobs SET status = 'INTERRUPTED', errorCode = :code
-        WHERE status IN ('RUNNING', 'SAVING')
+        UPDATE jobs SET status = 'INTERRUPTED', errorCode = 'INTERRUPTED'
+        WHERE status IN ('RUNNING', 'SAVING') AND attempts >= :maxAttempts
         """,
     )
-    abstract suspend fun markOrphansInterrupted(code: ErrorCode)
+    abstract suspend fun interruptWornOut(maxAttempts: Int)
+
+    @Query("SELECT id FROM jobs WHERE status IN ('RUNNING', 'SAVING')")
+    abstract suspend fun runningIds(): List<Long>
+
+    @Transaction
+    open suspend fun recoverOrphans(maxAttempts: Int, now: Long) {
+        cancelStopping(now)
+        interruptWornOut(maxAttempts)
+        runningIds().forEach { postpone(it, reason = null, attempt = 1) }
+    }
 
     @Query(
         """
@@ -171,15 +189,41 @@ abstract class JobDao {
             errorCode = NULL,
             errorDetail = '',
             finishedAt = NULL,
-            queueOrder = :queueOrder
-        WHERE id = :jobId AND status NOT IN ('QUEUED', 'RUNNING', 'SAVING')
+            queueOrder = :queueOrder,
+            attempts = 0,
+            savedBefore = savedCount
+        WHERE id = :jobId AND status NOT IN ('QUEUED', 'RUNNING', 'SAVING', 'STOPPING')
         """,
     )
-    abstract suspend fun requeueAt(jobId: Long, engine: EngineId, queueOrder: Long)
+    abstract suspend fun requeueAt(jobId: Long, engine: EngineId, queueOrder: Long): Int
 
     /** Puts a stopped job at the end of the queue. Jobs that are already active are left alone. */
     @Transaction
-    open suspend fun requeue(jobId: Long, engine: EngineId) = requeueAt(jobId, engine, nextQueueOrder())
+    open suspend fun requeue(jobId: Long, engine: EngineId) {
+        // The new run reports its own problems; old ones may be solved.
+        if (requeueAt(jobId, engine, nextQueueOrder()) > 0) deleteProblems(jobId)
+    }
+
+    @Query(
+        """
+        UPDATE jobs SET
+            status = 'QUEUED',
+            errorCode = :reason,
+            errorDetail = '',
+            attempts = attempts + :attempt,
+            savedBefore = savedCount
+        WHERE id = :jobId AND status IN ('RUNNING', 'SAVING')
+        """,
+    )
+    abstract suspend fun postponeAt(jobId: Long, reason: ErrorCode?, attempt: Int): Int
+
+    @Transaction
+    open suspend fun postpone(jobId: Long, reason: ErrorCode?, attempt: Int) {
+        if (postponeAt(jobId, reason, attempt) > 0) deleteProblems(jobId)
+    }
+
+    @Query("UPDATE jobs SET errorCode = :code WHERE status = 'QUEUED'")
+    abstract suspend fun setWaitingReason(code: ErrorCode?)
 
     @Query("DELETE FROM jobs WHERE id = :jobId")
     abstract suspend fun deleteJob(jobId: Long)

@@ -72,7 +72,9 @@ object DataModule {
 
     @Provides @Singleton
     fun database(@ApplicationContext context: Context): InstaLoaderDatabase =
-        Room.databaseBuilder(context, InstaLoaderDatabase::class.java, InstaLoaderDatabase.NAME).build()
+        Room.databaseBuilder(context, InstaLoaderDatabase::class.java, InstaLoaderDatabase.NAME)
+            .addMigrations(*InstaLoaderDatabase.MIGRATIONS)
+            .build()
 
     @Provides @Singleton
     fun jobDao(database: InstaLoaderDatabase): JobDao = database.jobDao()

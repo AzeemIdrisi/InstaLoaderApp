@@ -2,6 +2,7 @@ package com.alphacorp.instaloader.core.storage
 
 import com.alphacorp.instaloader.core.model.MediaType
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /** How files reach the save location on this Android version with these settings. */
@@ -27,6 +28,7 @@ internal object StoragePaths {
     const val PRIMARY_VOLUME = "primary"
     const val MIME_UNKNOWN = "application/octet-stream"
     const val THUMB_MAX_EDGE = 256
+    const val COPY_BUFFER_BYTES = 256 * 1024
 
     private const val API_Q = 29
     private const val API_R = 30
@@ -53,9 +55,53 @@ internal object StoragePaths {
      * "All files access"), so it is ignored there.
      */
     fun storageMode(sdk: Int, customFolder: String?): StorageMode = when {
-        !customFolder.isNullOrBlank() && sdk != API_Q -> StorageMode.CUSTOM
+        !customFolder.isNullOrBlank() && supportsCustomFolder(sdk) -> StorageMode.CUSTOM
         sdk >= API_Q -> StorageMode.STAGED_MEDIA_STORE
         else -> StorageMode.LEGACY_PUBLIC
+    }
+
+    fun supportsCustomFolder(sdk: Int): Boolean = sdk != API_Q
+
+    /**
+     * Moves [file] into [folder]. The target appears only when complete. An existing file of that
+     * name is replaced when [mayReplace] allows it; otherwise the new one gets a number.
+     */
+    fun moveInto(file: File, folder: File, mayReplace: (File) -> Boolean, checkCancelled: () -> Unit): File {
+        if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) {
+            throw IOException("Cannot create ${folder.path}")
+        }
+        val target = freeName(File(folder, file.name), mayReplace)
+        if (file.renameTo(target)) return target
+        // Another volume, or a file system that does not rename across folders.
+        val pending = File(folder, ".${target.name}.part")
+        try {
+            pending.outputStream().use { output ->
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(COPY_BUFFER_BYTES)
+                    while (true) {
+                        checkCancelled()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
+                output.fd.sync()
+            }
+            if (!pending.renameTo(target)) throw IOException("Cannot create ${target.path}")
+        } finally {
+            pending.delete()
+        }
+        file.delete()
+        return target
+    }
+
+    private fun freeName(wanted: File, mayReplace: (File) -> Boolean): File {
+        if (!wanted.exists() || mayReplace(wanted)) return wanted
+        val name = wanted.nameWithoutExtension
+        val extension = wanted.extension.let { if (it.isEmpty()) "" else ".$it" }
+        return generateSequence(1) { it + 1 }
+            .map { File(wanted.parentFile, "$name ($it)$extension") }
+            .first { !it.exists() || mayReplace(it) }
     }
 
     fun requiredAccess(

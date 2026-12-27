@@ -1,6 +1,6 @@
 package com.alphacorp.instaloader.core.data.session
 
-import android.util.Base64
+import kotlin.io.encoding.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -63,7 +63,13 @@ class EncryptedSessionRepository @Inject constructor(
 
     override suspend fun session(): Session? {
         val sealed = preferences.first()[Keys.SEALED_SESSION] ?: return null
-        val session = withContext(io) { open(sealed) }
+        val session = try {
+            withContext(io) { open(sealed) }
+        } catch (_: GeneralSecurityException) {
+            return null // the keystore may work again next time, so the login stays
+        } catch (_: ProviderException) {
+            return null
+        }
         if (session == null) {
             // Unreadable (the key did not survive a restore, or the data is damaged): the login
             // is gone for good, so drop it. Only this exact value is dropped, in case a new login
@@ -100,8 +106,11 @@ class EncryptedSessionRepository @Inject constructor(
         return CookieImportResult.Imported(session.username)
     }
 
-    override suspend fun markExpired() {
-        store.edit { prefs -> if (prefs.contains(Keys.SEALED_SESSION)) prefs[Keys.EXPIRED] = true }
+    override suspend fun markExpired(session: Session) {
+        val sealed = preferences.first()[Keys.SEALED_SESSION] ?: return
+        // A long download may end with the login it started with, after the user logged in again.
+        if (session()?.cookies != session.cookies) return
+        store.edit { prefs -> if (prefs[Keys.SEALED_SESSION] == sealed) prefs[Keys.EXPIRED] = true }
     }
 
     override suspend fun logOut() {
@@ -130,12 +139,12 @@ class EncryptedSessionRepository @Inject constructor(
         } catch (e: ProviderException) {
             throw SessionStorageException(e)
         }
-        return Base64.encodeToString(sealed, Base64.NO_WRAP)
+        return Base64.encode(sealed)
     }
 
     private fun open(sealed: String): Session? {
         val bytes = try {
-            Base64.decode(sealed, Base64.NO_WRAP)
+            Base64.decode(sealed)
         } catch (_: IllegalArgumentException) {
             return null
         }

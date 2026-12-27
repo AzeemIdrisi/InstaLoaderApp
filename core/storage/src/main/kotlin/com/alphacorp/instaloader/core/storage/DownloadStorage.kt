@@ -16,10 +16,10 @@ enum class StorageAccess {
 
 /** Where an engine should write for one job. */
 data class OutputLocation(
-    /** Directory handed to the engine. */
+    /** Directory handed to the engine, private to the job. [DownloadStorage.publish] empties it. */
     val workDir: File,
-    /** True when files in [workDir] must be moved to their final place with [DownloadStorage.publish]. */
-    val staged: Boolean,
+    /** Folder the files end up in, or null for Downloads through the system's media store. */
+    val destination: File?,
     /** Folder shown to the user, e.g. "Downloads/InstaLoaderApp". */
     val displayRoot: String,
     /** App-private directory for secrets of this job; never backed up, removed by cleanUp. */
@@ -35,7 +35,12 @@ data class PublishedFile(
     val displayFolder: String,
     /** Absolute path or content URI string of the final folder. */
     val folderRef: String,
+    /** Refs of older copies this file took the place of. */
+    val replaced: Set<String> = emptySet(),
 )
+
+/** One file could not be saved; others may still work. */
+class FileNotSavedException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class StorageFullException : Exception("No space left on the device")
 class FolderUnavailableException(message: String) : Exception(message)
@@ -61,10 +66,16 @@ interface DownloadStorage {
 
     /**
      * Moves one engine-written [file] to its final place, keeping its path relative to
-     * [location]'s work directory. A no-op move when the location is not staged.
-     * Throws [StorageFullException] or [FolderUnavailableException].
+     * [location]'s work directory. A file of the same name is only replaced when its ref is in
+     * [olderCopies], and only once the new one is complete; otherwise both are kept.
+     * Throws [FileNotSavedException], [StorageFullException] or [FolderUnavailableException].
      */
-    suspend fun publish(location: OutputLocation, file: File, mediaType: MediaType): PublishedFile
+    suspend fun publish(
+        location: OutputLocation,
+        file: File,
+        mediaType: MediaType,
+        olderCopies: Set<String> = emptySet(),
+    ): PublishedFile
 
     /** Removes the working directory of a finished or abandoned job. */
     suspend fun cleanUp(location: OutputLocation)
@@ -83,6 +94,9 @@ interface DownloadStorage {
 
     /** Intent that opens one saved file in another app. */
     fun openFileIntent(ref: String, mediaType: MediaType): Intent
+
+    /** False on Android 10, which lets no app write to a folder of the user's choice by path. */
+    val supportsCustomFolder: Boolean
 
     /** Interprets the tree URI returned by the system folder picker. */
     fun resolvePickedFolder(treeUri: android.net.Uri): FolderChoice

@@ -9,7 +9,7 @@ import org.junit.Test
 
 class KnownMediaIdsTest {
 
-    private fun checker(vararg existing: String) = FileExistenceChecker { it in existing }
+    private fun checker(vararg existing: String) = FileExistenceChecker { refs -> refs.filterTo(HashSet()) { it in existing } }
 
     @Test
     fun idWithAnExistingMediaFileIsKnown() {
@@ -33,10 +33,23 @@ class KnownMediaIdsTest {
     }
 
     @Test
-    fun idWithOnlyOtherFilesIsKnownWhileOneExists() {
-        val refs = listOf(SavedRef("a", MediaType.OTHER, "/a.json"), SavedRef("b", MediaType.OTHER, "/b.json"))
+    fun filesThatAreNotMediaNeverMakeAnIdKnown() {
+        val refs = listOf(
+            // As recorded before captions had ids of their own.
+            SavedRef("a", MediaType.OTHER, "/a.txt"),
+            SavedRef("b#caption", MediaType.OTHER, "/b.txt"),
+            SavedRef("c#cover", MediaType.PHOTO, "/c.jpg"),
+        )
 
-        assertEquals(setOf("a"), stillSavedMediaIds(refs, checker("/a.json")))
+        assertEquals(emptySet<String>(), stillSavedMediaIds(refs, checker("/a.txt", "/b.txt", "/c.jpg")))
+    }
+
+    @Test
+    fun aCoverDoesNotStandInForItsDeletedVideo() {
+        val refs = listOf(SavedRef("a", MediaType.VIDEO, "/a.mp4"), SavedRef("a", MediaType.PHOTO, "/a.jpg"))
+
+        assertEquals(emptySet<String>(), stillSavedMediaIds(refs, checker("/a.jpg")))
+        assertEquals(setOf("a"), stillSavedMediaIds(refs, checker("/a.mp4")))
     }
 
     @Test

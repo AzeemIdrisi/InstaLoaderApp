@@ -238,4 +238,39 @@ class StoragePathsTest {
             root.deleteRecursively()
         }
     }
+
+    private fun inFolders(test: (staging: File, folder: File) -> Unit) {
+        val root = java.nio.file.Files.createTempDirectory("move").toFile()
+        try {
+            test(File(root, "staging").apply { mkdirs() }, File(root, "out/natgeo"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a file moves into a folder that did not exist`() = inFolders { staging, folder ->
+        val file = File(staging, "a.jpg").apply { writeText("new") }
+
+        val target = StoragePaths.moveInto(file, folder, { false }, {})
+
+        assertEquals("new", target.readText())
+        assertEquals(File(folder, "a.jpg"), target)
+        assertFalse(file.exists())
+        assertEquals(listOf("a.jpg"), folder.list()!!.toList())
+    }
+
+    @Test
+    fun `only an older copy of the same item is replaced`() = inFolders { staging, folder ->
+        folder.mkdirs()
+        val existing = File(folder, "a.jpg").apply { writeText("someone else's") }
+
+        val second = StoragePaths.moveInto(File(staging, "a.jpg").apply { writeText("new") }, folder, { false }, {})
+        assertEquals("a (1).jpg", second.name)
+        assertEquals("someone else's", existing.readText())
+
+        val again = StoragePaths.moveInto(File(staging, "a.jpg").apply { writeText("newer") }, folder, { it == existing }, {})
+        assertEquals(existing, again)
+        assertEquals("newer", existing.readText())
+    }
 }

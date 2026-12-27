@@ -1,6 +1,7 @@
 package com.alphacorp.instaloader.downloadservice
 
 import com.alphacorp.instaloader.core.common.Clock
+import com.alphacorp.instaloader.core.common.NetworkMonitor
 import com.alphacorp.instaloader.core.data.JobRepository
 import com.alphacorp.instaloader.core.data.SessionRepository
 import com.alphacorp.instaloader.core.data.SettingsRepository
@@ -13,6 +14,7 @@ import com.alphacorp.instaloader.core.model.JobProblem
 import com.alphacorp.instaloader.core.model.JobStatus
 import com.alphacorp.instaloader.core.model.MediaType
 import com.alphacorp.instaloader.core.model.SavedItem
+import com.alphacorp.instaloader.core.model.Session
 import com.alphacorp.instaloader.core.storage.DownloadStorage
 import com.alphacorp.instaloader.core.storage.FolderUnavailableException
 import com.alphacorp.instaloader.core.storage.OutputLocation
@@ -27,24 +29,42 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Why the queue stands still although jobs are waiting. The next job would hit the same wall. */
+data class QueuePause(val reason: ErrorCode, val since: Long)
+
+/** What becomes of the running job when the caller of [QueueRunner.runQueue] is cancelled. */
+enum class StopMode {
+    /** It is interrupted; only the user resumes it. */
+    FINAL,
+    /** The system will run the queue again, so the job goes back to its place. */
+    REQUEUE,
+    /** Same, because the connection went away. */
+    REQUEUE_FOR_NETWORK,
+}
+
 /**
  * Runs queued jobs one at a time and records what happens to them.
  *
  * Two things can stop a running job early and they must not be confused: the user cancelling it
  * ([cancel], ends as CANCELLED) and the caller of [runQueue] being cancelled because the system
- * stopped the background work (ends as INTERRUPTED, resumable).
+ * stopped the background work (see [StopMode]).
+ *
+ * A lost connection is not a failure: the job waits in the queue and goes on by itself. Errors
+ * that would hit every other job as well fail one job and pause the queue.
  */
 @Singleton
 class QueueRunner @Inject constructor(
@@ -54,6 +74,7 @@ class QueueRunner @Inject constructor(
     private val storage: DownloadStorage,
     private val engines: EngineRegistry,
     private val clock: Clock,
+    private val network: NetworkMonitor,
     private val listener: JobListener,
     private val log: DownloadLog,
 ) {
@@ -67,7 +88,17 @@ class QueueRunner @Inject constructor(
     @Volatile private var claimedWork: Job? = null
     @Volatile private var cancelRequested = false
 
+    @Volatile private var stopMode = StopMode.FINAL
+
     private var orphansRecovered = false
+
+    private val _pause = MutableStateFlow<QueuePause?>(null)
+
+    /** Set while the queue is held back; cleared by [clearPause] or, for some reasons, by itself. */
+    val pause: StateFlow<QueuePause?> = _pause.asStateFlow()
+
+    private val _waitingForNetwork = MutableStateFlow(false)
+    val waitingForNetwork: StateFlow<Boolean> = _waitingForNetwork.asStateFlow()
 
     private val _active = MutableStateFlow<Long?>(null)
 
@@ -82,48 +113,96 @@ class QueueRunner @Inject constructor(
         runLock.withLock { recoverOrphansLocked() }
     }
 
-    /** Runs queued jobs until none are left. A second caller waits, then finds the queue empty. */
+    /** Runs queued jobs until none are left or the queue is paused. A second caller waits its turn. */
     suspend fun runQueue() {
         runLock.withLock {
+            stopMode = StopMode.FINAL
             recoverOrphansLocked()
-            var previousId: Long? = null
-            while (true) {
+            while (_pause.value == null && jobs.nextQueued() != null) {
                 currentCoroutineContext().ensureActive()
+                awaitNetwork()
                 val next = jobs.nextQueued() ?: break
-                // A job that is still queued after its run could not be recorded; stop rather than spin.
-                if (next.id == previousId) {
-                    log.warn("Job ${next.id} is still queued after running; leaving the queue")
-                    break
+                val outcome = runOne(next) ?: continue
+                when {
+                    outcome.postponed -> delay(RETRY_DELAYS_MS[next.attempts.coerceAtMost(RETRY_DELAYS_MS.lastIndex)])
+                    outcome.error in PAUSING_ERRORS -> pauseFor(outcome.error!!)
+                    // A job that is still queued could not be recorded; stop rather than spin.
+                    jobs.get(next.id)?.status == JobStatus.QUEUED -> {
+                        log.warn("Job ${next.id} is still queued after running; leaving the queue")
+                        break
+                    }
                 }
-                previousId = next.id
-                runOne(next)
             }
         }
     }
 
+    /** Call right before cancelling the caller of [runQueue]. */
+    fun announceStop(mode: StopMode) {
+        stopMode = mode
+    }
+
+    /** The user wants the queue to go on. */
+    fun clearPause() {
+        _pause.value = null
+    }
+
+    /** Lifts a pause whose reason has gone away. */
+    suspend fun refreshPause() {
+        val current = _pause.value ?: return
+        val over = when (current.reason) {
+            ErrorCode.RATE_LIMITED -> clock.now() - current.since >= RATE_LIMIT_PAUSE_MS
+            ErrorCode.LOGIN_EXPIRED -> sessions.usableSession() != null
+            else -> false
+        }
+        if (over) _pause.compareAndSet(current, null)
+    }
+
     /**
-     * Stops [jobId] on the user's behalf: a running job is cancelled, a waiting one is deleted so
-     * it leaves no history entry.
+     * Stops [jobId] on the user's behalf. A job that never ran is deleted so it leaves no history
+     * entry; one that did keeps its entry and files.
      */
     suspend fun cancel(jobId: Long) {
         claimLock.withLock {
             if (claimedId == jobId) {
                 cancelRequested = true
+                jobs.markStopping(jobId)
                 claimedWork?.cancel()
-            } else if (jobs.get(jobId)?.status == JobStatus.QUEUED) {
-                jobs.remove(jobId)
+            } else {
+                jobs.get(jobId)?.takeIf { it.status == JobStatus.QUEUED }?.let { discard(it) }
             }
         }
     }
 
+    private suspend fun discard(job: DownloadJob) {
+        if (job.hasRun) jobs.finish(job.id, JobStatus.CANCELLED, Counts()) else jobs.remove(job.id)
+    }
+
+    private suspend fun pauseFor(reason: ErrorCode) {
+        // Without anything waiting there is nothing to hold back, and a later request must just run.
+        if (jobs.nextQueued() != null) _pause.value = QueuePause(reason, clock.now())
+    }
+
+    private suspend fun awaitNetwork() {
+        if (network.isOnline.first()) return
+        jobs.setWaitingForNetwork(true)
+        _waitingForNetwork.value = true
+        try {
+            network.isOnline.first { it }
+        } finally {
+            _waitingForNetwork.value = false
+        }
+        jobs.setWaitingForNetwork(false)
+    }
+
     private suspend fun recoverOrphansLocked() {
         if (orphansRecovered) return
-        jobs.markOrphansInterrupted()
+        jobs.recoverOrphans(MAX_ATTEMPTS)
         quietly("remove old work folders") { storage.sweepStale() }
         orphansRecovered = true
     }
 
-    private suspend fun runOne(queued: DownloadJob) {
+    /** Null when the job was gone by the time its turn came. */
+    private suspend fun runOne(queued: DownloadJob): Outcome? {
         val job = claimLock.withLock {
             val fresh = jobs.get(queued.id)?.takeIf { it.status == JobStatus.QUEUED }
             if (fresh != null) {
@@ -131,11 +210,12 @@ class QueueRunner @Inject constructor(
                 cancelRequested = false
             }
             fresh
-        } ?: return
+        } ?: return null
+        var outcome: Outcome? = null
         try {
             coroutineScope {
                 // Undispatched so the body always begins, even if a cancel lands right now.
-                val work = launch(start = CoroutineStart.UNDISPATCHED) { execute(job) }
+                val work = launch(start = CoroutineStart.UNDISPATCHED) { outcome = execute(job) }
                 claimedWork = work
                 if (cancelRequested) work.cancel()
                 work.join()
@@ -145,19 +225,21 @@ class QueueRunner @Inject constructor(
             claimedId = null
             _active.value = null
         }
+        return outcome
     }
 
-    private suspend fun execute(job: DownloadJob) {
+    private suspend fun execute(job: DownloadJob): Outcome {
         val run = Run(job)
         var cancellation: CancellationException? = null
         val outcome = try {
-            if (cancelRequested) Outcome(JobStatus.CANCELLED) else download(run)
+            if (cancelRequested) Outcome(JobStatus.CANCELLED) else retryLater(job, download(run))
         } catch (e: CancellationException) {
             cancellation = e
-            if (cancelRequested) {
-                Outcome(JobStatus.CANCELLED)
-            } else {
-                Outcome(JobStatus.INTERRUPTED, ErrorCode.INTERRUPTED)
+            when {
+                cancelRequested -> Outcome(JobStatus.CANCELLED)
+                stopMode == StopMode.REQUEUE -> postponed(null)
+                stopMode == StopMode.REQUEUE_FOR_NETWORK -> postponed(ErrorCode.NETWORK)
+                else -> Outcome(JobStatus.INTERRUPTED, ErrorCode.INTERRUPTED)
             }
         } catch (e: Exception) {
             log.warn("Job ${job.id} failed unexpectedly", e)
@@ -165,11 +247,24 @@ class QueueRunner @Inject constructor(
         }
         withContext(NonCancellable) { conclude(run, outcome) }
         cancellation?.let { throw it }
+        return outcome
+    }
+
+    /** A lost connection puts the job back in the queue, unless that has not helped several times. */
+    private suspend fun retryLater(job: DownloadJob, outcome: Outcome): Outcome = when {
+        outcome.error != ErrorCode.NETWORK -> outcome
+        !network.isOnline.first() -> postponed(ErrorCode.NETWORK)
+        job.attempts + 1 < MAX_ATTEMPTS -> postponed(ErrorCode.NETWORK, countAttempt = true)
+        else -> outcome
     }
 
     private suspend fun download(run: Run): Outcome {
         val job = run.job
         if (storage.access() != StorageAccess.READY) return failed(ErrorCode.FOLDER_UNAVAILABLE)
+        jobs.markRunning(job.id)
+        run.started = true
+        _active.value = job.id
+
         val location = try {
             storage.prepare(job)
         } catch (e: FolderUnavailableException) {
@@ -182,20 +277,20 @@ class QueueRunner @Inject constructor(
         } catch (e: IllegalStateException) {
             return failed(ErrorCode.ENGINE_START_FAILED, e.describe())
         }
+        val options = settings.current().options
+        run.session = sessions.usableSession()
         val request = DownloadRequest(
             jobId = job.id,
             target = job.target,
             choices = job.choices,
-            options = settings.current().options,
+            // Stopping at the first saved item would end a resumed download right where it began.
+            options = options.copy(stopAtSaved = options.stopAtSaved && !job.thorough && !job.force && !job.hasRun),
             outputDir = location.workDir.absolutePath,
             tempDir = location.privateDir.absolutePath,
-            knownIds = jobs.knownMediaIds(job.target.key),
-            session = sessions.usableSession(),
+            // A forced download skips only what it has saved itself before it was interrupted.
+            knownIds = jobs.knownMediaIds(job.target.key, job.id.takeIf { job.force }),
+            session = run.session,
         )
-
-        jobs.markRunning(job.id)
-        run.started = true
-        _active.value = job.id
 
         engine.download(request).takeWhile { event -> handle(run, location, event) }.collect()
 
@@ -257,7 +352,8 @@ class QueueRunner @Inject constructor(
         val job = run.job
         val file = File(event.path)
         val published = try {
-            storage.publish(location, file, event.mediaType)
+            val olderCopies = jobs.savedRefs(job.target.key, event.mediaId)
+            storage.publish(location, file, event.mediaType, olderCopies)
         } catch (e: StorageFullException) {
             run.abort = failed(ErrorCode.STORAGE_FULL, e.describe())
             return false
@@ -270,8 +366,13 @@ class QueueRunner @Inject constructor(
             log.warn("Could not move ${file.name} for job ${job.id}", e)
             run.publishProblems++
             jobs.addProblem(JobProblem(job.id, file.name, ErrorCode.UNKNOWN, e.describe()))
-            return true
+            // One odd file is a problem of that file; many in a row are not.
+            if (++run.unsavedInARow < MAX_UNSAVED_IN_A_ROW) return true
+            run.abort = failed(ErrorCode.FOLDER_UNAVAILABLE, e.describe())
+            return false
         }
+        run.unsavedInARow = 0
+        jobs.forgetRefs(published.replaced - published.ref)
 
         jobs.addSavedItem(
             SavedItem(
@@ -285,6 +386,7 @@ class QueueRunner @Inject constructor(
                 savedAt = clock.now(),
             ),
         )
+        // Also when resuming: the save location may have been changed since.
         if (!run.folderSet) {
             jobs.setFolder(job.id, published.displayFolder, published.folderRef)
             run.folderSet = true
@@ -319,15 +421,24 @@ class QueueRunner @Inject constructor(
             // system stays queued for the next run.
             when (outcome.status) {
                 JobStatus.CANCELLED -> {
-                    quietly("remove job $jobId") { jobs.remove(jobId) }
+                    quietly("remove job $jobId") { discard(run.job) }
                     return
                 }
-                JobStatus.INTERRUPTED -> return
+                JobStatus.INTERRUPTED, JobStatus.QUEUED -> return
                 else -> Unit
             }
         }
-        if (outcome.error == ErrorCode.LOGIN_EXPIRED) {
-            quietly("mark the login as expired") { sessions.markExpired() }
+        if (outcome.postponed) {
+            quietly("put job $jobId back in the queue") {
+                jobs.updateCounts(jobId, run.counts)
+                jobs.postpone(jobId, outcome.error, outcome.countAttempt)
+            }
+            _active.value = null
+            return
+        }
+        val session = run.session
+        if (outcome.error == ErrorCode.LOGIN_EXPIRED && session != null) {
+            quietly("mark the login as expired") { sessions.markExpired(session) }
         }
         quietly("record the end of job $jobId") {
             jobs.finish(jobId, outcome.status, run.counts, outcome.error, outcome.detail)
@@ -350,20 +461,33 @@ class QueueRunner @Inject constructor(
 
     private fun Throwable.describe(): String = message ?: javaClass.simpleName
 
-    private class Outcome(val status: JobStatus, val error: ErrorCode? = null, val detail: String = "")
+    private fun postponed(reason: ErrorCode?, countAttempt: Boolean = false) =
+        Outcome(JobStatus.QUEUED, reason, countAttempt = countAttempt)
+
+    private class Outcome(
+        val status: JobStatus,
+        val error: ErrorCode? = null,
+        val detail: String = "",
+        val countAttempt: Boolean = false,
+    ) {
+        /** Not over: the job goes on by itself later. */
+        val postponed: Boolean get() = status == JobStatus.QUEUED
+    }
 
     /** Mutable state of the job being run. Touched only by the coroutine running it. */
     private class Run(val job: DownloadJob) {
         var location: OutputLocation? = null
+        var session: Session? = null
         var started = false
-        // A resumed job that stops before the engine reports anything keeps its earlier numbers.
-        var counts = job.counts
+        // Of this run only; the repository adds what earlier runs saved.
+        var counts = Counts(total = job.counts.total)
         var countsWrittenAt = Long.MIN_VALUE / 2
         var terminal: EngineEvent? = null
         var abort: Outcome? = null
         var publishProblems = 0
-        // A resumed job keeps the folder and thumbnail from its first run.
-        var folderSet = job.folderRef != null
+        var unsavedInARow = 0
+        var folderSet = false
+        // A resumed job keeps the thumbnail from its first run.
         var thumbSet = job.thumbPath != null
         var thumbAttempts = 0
     }
@@ -371,6 +495,23 @@ class QueueRunner @Inject constructor(
     private companion object {
         const val COUNTS_WRITE_INTERVAL_MS = 250L
         const val MAX_THUMB_ATTEMPTS = 3
+        const val MAX_UNSAVED_IN_A_ROW = 5
+
+        /** Runs of one job without the user asking again. */
+        const val MAX_ATTEMPTS = 3
+        val RETRY_DELAYS_MS = longArrayOf(5_000, 20_000, 60_000)
+        const val RATE_LIMIT_PAUSE_MS = 30 * 60 * 1000L
+
+        /** Errors about the phone, the login or Instagram as a whole rather than one target. */
+        val PAUSING_ERRORS = setOf(
+            ErrorCode.RATE_LIMITED,
+            ErrorCode.LOGIN_EXPIRED,
+            ErrorCode.CHECKPOINT,
+            ErrorCode.STORAGE_FULL,
+            ErrorCode.FOLDER_UNAVAILABLE,
+            ErrorCode.NETWORK,
+        )
+
         // Technical text for the details screen, like an exception message.
         const val NO_RESULT_DETAIL = "The engine stopped without reporting a result."
     }

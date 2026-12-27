@@ -1,10 +1,12 @@
 package com.alphacorp.instaloader.core.data.session
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -17,7 +19,13 @@ interface SessionCipher {
     /** @throws GeneralSecurityException or [ProviderException] when the device keystore fails. */
     fun encrypt(plain: ByteArray): ByteArray
 
-    /** Returns null when [sealed] cannot be opened, for example after a restore to a new device. */
+    /**
+     * Returns null when [sealed] can never be opened again, for example after a restore to a new
+     * device.
+     *
+     * @throws GeneralSecurityException or [ProviderException] when the keystore does not work right
+     * now; the same data may open later.
+     */
     fun decrypt(sealed: ByteArray): ByteArray?
 }
 
@@ -48,9 +56,9 @@ class KeystoreSessionCipher @Inject constructor() : SessionCipher {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, HEADER_SIZE, ivLength))
             cipher.doFinal(sealed, HEADER_SIZE + ivLength, sealed.size - HEADER_SIZE - ivLength)
-        } catch (_: GeneralSecurityException) {
+        } catch (_: AEADBadTagException) {
             null
-        } catch (_: ProviderException) {
+        } catch (_: KeyPermanentlyInvalidatedException) {
             null
         } catch (_: IllegalArgumentException) {
             null

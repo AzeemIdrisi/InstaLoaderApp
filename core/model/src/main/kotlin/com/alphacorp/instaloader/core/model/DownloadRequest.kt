@@ -35,10 +35,14 @@ data class DownloadOptions(
     @SerialName("post_filter") val postFilter: String = "",
     @SerialName("story_filter") val storyFilter: String = "",
     @SerialName("max_attempts") val maxAttempts: Int = 3,
-    @SerialName("timeout_seconds") val timeoutSeconds: Int = 60,
+    @SerialName("timeout_seconds") val timeoutSeconds: Int = DEFAULT_TIMEOUT_SECONDS,
     @SerialName("user_agent") val userAgent: String = "",
 ) {
     companion object {
+        /** Short, because a request that hangs also delays Cancel by this long. */
+        const val DEFAULT_TIMEOUT_SECONDS = 20
+        const val MIN_TIMEOUT_SECONDS = 10
+        const val MAX_TIMEOUT_SECONDS = 60
         const val FOLDER_PER_ACCOUNT = "{target}"
         const val FOLDER_SINGLE = ""
         const val FILE_DATE_TIME = "{date_utc}_UTC"

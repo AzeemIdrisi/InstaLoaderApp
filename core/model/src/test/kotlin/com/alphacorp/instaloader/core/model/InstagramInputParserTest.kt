@@ -85,4 +85,29 @@ class InstagramInputParserTest {
         assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("https://www.instagram.com/explore/"))
         assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("explore"))
     }
+
+    @Test
+    fun `highlight share links`() {
+        // base64 of "highlight:17900000000000000"
+        assertEquals(
+            DownloadTarget.Highlight("17900000000000000"),
+            target("https://www.instagram.com/s/aGlnaGxpZ2h0OjE3OTAwMDAwMDAwMDAwMDAw?story_media_id=1&igsh=x"),
+        )
+        assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("https://www.instagram.com/s/%%%"))
+        assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("https://www.instagram.com/s/abcd"))
+    }
+
+    @Test
+    fun `hashtags in any script, encoded or not`() {
+        assertEquals(DownloadTarget.Hashtag("caf\u00e9"), target("https://www.instagram.com/explore/tags/caf%C3%A9/"))
+        val hindi = "\u0939\u093f\u0928\u094d\u0926\u0940"
+        assertEquals(DownloadTarget.Hashtag(hindi), target("#$hindi"))
+    }
+
+    @Test
+    fun `pages that are not content`() {
+        assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("https://www.instagram.com/reels/audio/123456/"))
+        assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("www.instagram.com"))
+        assertEquals(ParsedInput.NotRecognised, InstagramInputParser.parse("https://www.instagram.com/"))
+    }
 }

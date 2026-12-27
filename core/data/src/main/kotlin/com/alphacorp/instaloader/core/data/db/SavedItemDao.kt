@@ -17,11 +17,21 @@ abstract class SavedItemDao {
     @Query("UPDATE jobs SET totalBytes = totalBytes + :bytes WHERE id = :jobId")
     abstract suspend fun addBytes(jobId: Long, bytes: Long)
 
+    @Query(
+        """
+        SELECT bytes FROM saved_items
+        WHERE jobId = :jobId AND targetKey = :targetKey AND mediaId = :mediaId AND ref = :ref
+        """,
+    )
+    abstract suspend fun bytesOf(jobId: Long, targetKey: String, mediaId: String, ref: String): Long?
+
     /** Records a saved file and adds its size to the job's total. */
     @Transaction
     open suspend fun add(item: SavedItemEntity) {
+        // The same place written twice by one job must not count twice.
+        val replaced = bytesOf(item.jobId, item.targetKey, item.mediaId, item.ref) ?: 0
         insert(item)
-        if (item.bytes > 0) addBytes(item.jobId, item.bytes)
+        if (item.bytes != replaced) addBytes(item.jobId, item.bytes - replaced)
     }
 
     @Query("SELECT * FROM saved_items WHERE jobId = :jobId ORDER BY id")
@@ -33,6 +43,12 @@ abstract class SavedItemDao {
     @Query("SELECT mediaId, mediaType, ref FROM saved_items WHERE targetKey = :targetKey")
     abstract suspend fun refsForTarget(targetKey: String): List<SavedRef>
 
-    @Query("DELETE FROM saved_items WHERE targetKey = :targetKey")
-    abstract suspend fun deleteForTarget(targetKey: String)
+    @Query("SELECT mediaId, mediaType, ref FROM saved_items WHERE targetKey = :targetKey AND jobId = :jobId")
+    abstract suspend fun refsForJob(targetKey: String, jobId: Long): List<SavedRef>
+
+    @Query("SELECT ref FROM saved_items WHERE targetKey = :targetKey AND mediaId = :mediaId")
+    abstract suspend fun refsOf(targetKey: String, mediaId: String): List<String>
+
+    @Query("DELETE FROM saved_items WHERE ref IN (:refs)")
+    abstract suspend fun deleteRefs(refs: Set<String>)
 }

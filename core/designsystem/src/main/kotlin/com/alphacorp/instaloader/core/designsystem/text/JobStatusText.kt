@@ -33,6 +33,7 @@ object JobStatusText {
         )
         JobStatus.RUNNING -> running(context, job.counts)
         JobStatus.SAVING -> context.getString(R.string.ds_status_saving)
+        JobStatus.STOPPING -> context.getString(R.string.ds_status_stopping)
         JobStatus.FINISHED -> finished(context, job.counts)
         JobStatus.FINISHED_WITH_PROBLEMS -> finishedWithProblems(context, job.counts)
         JobStatus.INTERRUPTED -> interrupted(context, job.counts)

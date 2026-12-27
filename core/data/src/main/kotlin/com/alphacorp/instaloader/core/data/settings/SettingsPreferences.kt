@@ -74,7 +74,7 @@ internal fun Preferences.toAppSettings(): AppSettings {
             postFilter = this[SettingsKeys.POST_FILTER] ?: o.postFilter,
             storyFilter = this[SettingsKeys.STORY_FILTER] ?: o.storyFilter,
             maxAttempts = this[SettingsKeys.MAX_ATTEMPTS] ?: o.maxAttempts,
-            timeoutSeconds = this[SettingsKeys.TIMEOUT_SECONDS] ?: o.timeoutSeconds,
+            timeoutSeconds = this[SettingsKeys.TIMEOUT_SECONDS]?.let(::allowedTimeout) ?: o.timeoutSeconds,
             userAgent = this[SettingsKeys.USER_AGENT] ?: o.userAgent,
         ),
         lastChoices = DownloadChoices(

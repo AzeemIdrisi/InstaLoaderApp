@@ -2,6 +2,7 @@ package com.alphacorp.instaloader.downloadservice
 
 import com.alphacorp.instaloader.core.common.ApplicationScope
 import javax.inject.Inject
+import javax.inject.Provider
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ import kotlinx.coroutines.withContext
 class QueueWorker @Inject constructor(
     private val runner: QueueRunner,
     private val gate: WorkerGate,
+    private val starter: Provider<WorkStarter>,
     @param:ApplicationScope private val scope: CoroutineScope,
     private val log: DownloadLog,
 ) {
@@ -40,7 +42,11 @@ class QueueWorker @Inject constructor(
      */
     @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
     fun start(owner: Any, onDone: () -> Unit): Boolean = synchronized(lock) {
-        if (running) return false
+        if (running) {
+            // Possibly one that is just being stopped; it starts a new host when it is done.
+            gate.requestStart()
+            return false
+        }
         running = true
         this.owner = owner
         gate.hostStarted()
@@ -55,10 +61,13 @@ class QueueWorker @Inject constructor(
         true
     }
 
-    /** Stops the worker started by [owner]; the running job ends as interrupted. */
-    fun stop(owner: Any) {
+    /** Stops the worker started by [owner]; [mode] says what becomes of the running job. */
+    fun stop(owner: Any, mode: StopMode) {
         synchronized(lock) {
-            if (running && this.owner === owner) work?.cancel()
+            if (running && this.owner === owner) {
+                runner.announceStop(mode)
+                work?.cancel()
+            }
         }
     }
 
@@ -89,10 +98,11 @@ class QueueWorker @Inject constructor(
     }
 
     private fun release() {
-        synchronized(lock) {
+        val missedKick = synchronized(lock) {
             running = false
             owner = null
             gate.hostStopped()
         }
+        if (missedKick) starter.get().start()
     }
 }

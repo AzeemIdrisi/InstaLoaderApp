@@ -40,7 +40,8 @@ interface SessionRepository {
 
     suspend fun save(session: Session, avatarUrl: String? = null)
     suspend fun importCookiesTxt(text: String): CookieImportResult
-    suspend fun markExpired()
+    /** Marks the login as expired, unless [session] has been replaced by a newer login meanwhile. */
+    suspend fun markExpired(session: Session)
     suspend fun logOut()
 }
 
@@ -66,7 +67,14 @@ interface JobRepository {
     /** The last finished job for this target, used for "Downloaded 12 Dec". */
     suspend fun lastFinishedFor(targetKey: String): DownloadJob?
 
-    suspend fun enqueue(target: DownloadTarget, choices: DownloadChoices, engine: EngineId): Long
+    /** See [DownloadJob.force] and [DownloadJob.thorough]. */
+    suspend fun enqueue(
+        target: DownloadTarget,
+        choices: DownloadChoices,
+        engine: EngineId,
+        force: Boolean = false,
+        thorough: Boolean = false,
+    ): Long
 
     suspend fun markRunning(jobId: Long)
     suspend fun updateStarted(jobId: Long, owner: String?, title: String?, total: Int?)
@@ -76,11 +84,26 @@ interface JobRepository {
     suspend fun setThumb(jobId: Long, thumbPath: String)
     suspend fun finish(jobId: Long, status: JobStatus, counts: Counts, error: ErrorCode? = null, detail: String = "")
 
-    /** Marks jobs left running by a dead process as interrupted. Call once at startup. */
-    suspend fun markOrphansInterrupted()
+    /** The user cancelled a running job. Does nothing when it has ended meanwhile. */
+    suspend fun markStopping(jobId: Long)
 
-    /** Puts a failed, cancelled or interrupted job back in the queue. */
+    /**
+     * Settles jobs left over by a dead process, once at startup: running ones go back to the front
+     * of the queue, or become interrupted after [maxAttempts] restarts; stopping ones are cancelled.
+     */
+    suspend fun recoverOrphans(maxAttempts: Int)
+
+    /** Puts a failed, cancelled or interrupted job at the end of the queue because the user asked. */
     suspend fun requeue(jobId: Long, engine: EngineId)
+
+    /**
+     * Puts a running job back at its place in the queue without the user asking. [countAttempt]
+     * tells whether this uses up one of its automatic restarts.
+     */
+    suspend fun postpone(jobId: Long, reason: ErrorCode?, countAttempt: Boolean)
+
+    /** Shows waiting jobs as waiting for a connection, or no longer. */
+    suspend fun setWaitingForNetwork(waiting: Boolean)
 
     suspend fun remove(jobId: Long)
     suspend fun clearHistory()
@@ -91,9 +114,15 @@ interface JobRepository {
     suspend fun savedItemCount(jobId: Long): Int
     fun problems(jobId: Long): Flow<List<JobProblem>>
 
-    /** Media ids already saved for a target whose files still exist, for skipping. */
-    suspend fun knownMediaIds(targetKey: String): Set<String>
+    /**
+     * Media ids already saved for a target whose files still exist, for skipping. With [jobId],
+     * only what that job itself has saved.
+     */
+    suspend fun knownMediaIds(targetKey: String, jobId: Long? = null): Set<String>
 
-    /** Forgets what was saved for a target so "Download again" fetches everything. */
-    suspend fun forgetSavedItems(targetKey: String)
+    /** Where earlier downloads of the same photo or video were saved. */
+    suspend fun savedRefs(targetKey: String, mediaId: String): Set<String>
+
+    /** Drops the records of files that were replaced by a newer copy. */
+    suspend fun forgetRefs(refs: Set<String>)
 }

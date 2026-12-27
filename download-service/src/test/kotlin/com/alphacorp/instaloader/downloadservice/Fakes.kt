@@ -3,6 +3,7 @@ package com.alphacorp.instaloader.downloadservice
 import android.content.Intent
 import android.net.Uri
 import androidx.paging.PagingData
+import com.alphacorp.instaloader.core.common.NetworkMonitor
 import com.alphacorp.instaloader.core.data.CookieImportResult
 import com.alphacorp.instaloader.core.data.JobRepository
 import com.alphacorp.instaloader.core.data.SessionRepository
@@ -46,6 +47,8 @@ class FakeJobRepository : JobRepository {
     val statuses = mutableListOf<Pair<Long, JobStatus>>()
     val countWrites = mutableListOf<Counts>()
     val forgotten = mutableListOf<String>()
+    val knownFor = mutableListOf<Long?>()
+    private val savedBefore = mutableMapOf<Long, Int>()
     var orphanCalls = 0
     private var lastId = 0L
 
@@ -65,21 +68,37 @@ class FakeJobRepository : JobRepository {
     override suspend fun activeJobFor(targetKey: String): DownloadJob? =
         all.value.find { it.target.key == targetKey && it.status.isActive }
     override suspend fun nextQueued(): DownloadJob? = all.value.find { it.status == JobStatus.QUEUED }
-    override suspend fun lastFinishedFor(targetKey: String): DownloadJob? = null
+    override suspend fun lastFinishedFor(targetKey: String): DownloadJob? =
+        all.value.lastOrNull { it.target.key == targetKey && it.status == JobStatus.FINISHED }
 
-    override suspend fun enqueue(target: DownloadTarget, choices: DownloadChoices, engine: EngineId): Long {
+    override suspend fun enqueue(
+        target: DownloadTarget,
+        choices: DownloadChoices,
+        engine: EngineId,
+        force: Boolean,
+        thorough: Boolean,
+    ): Long {
         val id = ++lastId
-        all.value += DownloadJob(id, target, choices, engine, JobStatus.QUEUED, createdAt = id)
+        all.value += DownloadJob(
+            id, target, choices, engine, JobStatus.QUEUED, createdAt = id, force = force, thorough = thorough,
+        )
         return id
     }
 
-    override suspend fun markRunning(jobId: Long) = setStatus(jobId, JobStatus.RUNNING)
+    override suspend fun markRunning(jobId: Long) {
+        setStatus(jobId, JobStatus.RUNNING)
+        edit(jobId) { it.copy(startedAt = 1, errorCode = null) }
+    }
+
+    private fun total(id: Long, counts: Counts) = savedBefore.getOrDefault(id, 0).let {
+        counts.copy(saved = counts.saved + it, skipped = (counts.skipped - it).coerceAtLeast(0))
+    }
     override suspend fun updateStarted(jobId: Long, owner: String?, title: String?, total: Int?) =
         edit(jobId) { it.copy(owner = owner, title = title) }
 
     override suspend fun updateCounts(jobId: Long, counts: Counts) {
         countWrites += counts
-        edit(jobId) { it.copy(counts = counts) }
+        edit(jobId) { it.copy(counts = total(jobId, counts)) }
     }
 
     override suspend fun setStatus(jobId: Long, status: JobStatus) {
@@ -100,22 +119,41 @@ class FakeJobRepository : JobRepository {
         detail: String,
     ) {
         statuses += jobId to status
-        edit(jobId) { it.copy(status = status, counts = counts, errorCode = error, errorDetail = detail) }
+        edit(jobId) { it.copy(status = status, counts = total(jobId, counts), errorCode = error, errorDetail = detail) }
     }
 
-    override suspend fun markOrphansInterrupted() {
+    override suspend fun markStopping(jobId: Long) {
+        if (get(jobId)?.status == JobStatus.RUNNING) setStatus(jobId, JobStatus.STOPPING)
+    }
+
+    override suspend fun recoverOrphans(maxAttempts: Int) {
         orphanCalls++
-        all.value = all.value.map {
-            if (it.status == JobStatus.RUNNING || it.status == JobStatus.SAVING) {
-                it.copy(status = JobStatus.INTERRUPTED)
-            } else {
-                it
-            }
+        all.value.filter { it.status == JobStatus.RUNNING }.forEach { postpone(it.id, null, countAttempt = true) }
+    }
+
+    private fun carryOver(id: Long) {
+        savedBefore[id] = job(id).counts.saved
+        problemList.removeAll { it.jobId == id }
+    }
+
+    override suspend fun requeue(jobId: Long, engine: EngineId) {
+        carryOver(jobId)
+        edit(jobId) { it.copy(status = JobStatus.QUEUED, engine = engine, errorCode = null, attempts = 0) }
+    }
+
+    override suspend fun postpone(jobId: Long, reason: ErrorCode?, countAttempt: Boolean) {
+        carryOver(jobId)
+        statuses += jobId to JobStatus.QUEUED
+        edit(jobId) {
+            it.copy(status = JobStatus.QUEUED, errorCode = reason, attempts = it.attempts + if (countAttempt) 1 else 0)
         }
     }
 
-    override suspend fun requeue(jobId: Long, engine: EngineId) =
-        edit(jobId) { it.copy(status = JobStatus.QUEUED, engine = engine, errorCode = null) }
+    override suspend fun setWaitingForNetwork(waiting: Boolean) {
+        all.value = all.value.map {
+            if (it.status == JobStatus.QUEUED) it.copy(errorCode = if (waiting) ErrorCode.NETWORK else null) else it
+        }
+    }
 
     override suspend fun remove(jobId: Long) {
         all.value = all.value.filter { it.id != jobId }
@@ -136,24 +174,30 @@ class FakeJobRepository : JobRepository {
     override fun savedItems(jobId: Long): Flow<PagingData<SavedItem>> = flowOf(PagingData.empty())
     override suspend fun savedItemCount(jobId: Long): Int = items.count { it.jobId == jobId }
     override fun problems(jobId: Long): Flow<List<JobProblem>> = flowOf(problemList.filter { it.jobId == jobId })
-    override suspend fun knownMediaIds(targetKey: String): Set<String> =
-        items.filter { it.targetKey == targetKey }.map { it.mediaId }.toSet()
+    override suspend fun knownMediaIds(targetKey: String, jobId: Long?): Set<String> {
+        knownFor += jobId
+        return items.filter { it.targetKey == targetKey && (jobId == null || it.jobId == jobId) }.map { it.mediaId }.toSet()
+    }
 
-    override suspend fun forgetSavedItems(targetKey: String) {
-        forgotten += targetKey
-        items.removeAll { it.targetKey == targetKey }
+    override suspend fun savedRefs(targetKey: String, mediaId: String): Set<String> =
+        items.filter { it.targetKey == targetKey && it.mediaId == mediaId }.map { it.ref }.toSet()
+
+    override suspend fun forgetRefs(refs: Set<String>) {
+        forgotten += refs
+        items.removeAll { it.ref in refs }
     }
 }
 
 class FakeSessionRepository : SessionRepository {
-    var expired = false
+    var current: Session? = null
+    var expired: Session? = null
     override val loginState: Flow<LoginState> = flowOf(LoginState.LoggedOut)
-    override suspend fun session(): Session? = null
-    override suspend fun usableSession(): Session? = null
+    override suspend fun session(): Session? = current
+    override suspend fun usableSession(): Session? = current.takeIf { expired != it }
     override suspend fun save(session: Session, avatarUrl: String?) = Unit
     override suspend fun importCookiesTxt(text: String): CookieImportResult = CookieImportResult.NotACookieFile
-    override suspend fun markExpired() {
-        expired = true
+    override suspend fun markExpired(session: Session) {
+        expired = session
     }
     override suspend fun logOut() = Unit
 }
@@ -177,12 +221,20 @@ class FakeStorage : DownloadStorage {
     override suspend fun freeBytes(): Long = Long.MAX_VALUE
     override suspend fun prepare(job: DownloadJob): OutputLocation {
         prepared++
-        return OutputLocation(File("work"), staged = true, displayRoot = "Downloads", privateDir = File("private"))
+        return OutputLocation(File("work"), destination = null, displayRoot = "Downloads", privateDir = File("private"))
     }
 
-    override suspend fun publish(location: OutputLocation, file: File, mediaType: MediaType): PublishedFile {
+    /** Refs change with every copy, as they do in the media store. */
+    var copy = ""
+
+    override suspend fun publish(
+        location: OutputLocation,
+        file: File,
+        mediaType: MediaType,
+        olderCopies: Set<String>,
+    ): PublishedFile {
         publishError?.let { throw it }
-        return PublishedFile("ref/${file.name}", file.name, 10, "Downloads/nasa", "ref")
+        return PublishedFile("ref/${file.name}$copy", file.name, 10, "Downloads/nasa", "ref", replaced = olderCopies)
     }
 
     override suspend fun cleanUp(location: OutputLocation) {
@@ -191,6 +243,7 @@ class FakeStorage : DownloadStorage {
 
     override suspend fun exists(ref: String): Boolean = true
     override suspend fun createThumbnail(ref: String, mediaType: MediaType, jobId: Long): String? = "thumb/$ref"
+    override val supportsCustomFolder = true
     override fun openFolderIntents(folderRef: String): List<Intent> = emptyList()
     override fun openFileIntent(ref: String, mediaType: MediaType): Intent = throw UnsupportedOperationException()
     override fun resolvePickedFolder(treeUri: Uri): FolderChoice = throw UnsupportedOperationException()
@@ -231,6 +284,10 @@ class RecordingListener : JobListener {
     override fun onJobRequeued(jobId: Long) {
         requeued += jobId
     }
+}
+
+class FakeNetwork(online: Boolean = true) : NetworkMonitor {
+    override val isOnline = MutableStateFlow(online)
 }
 
 object SilentLog : DownloadLog {
