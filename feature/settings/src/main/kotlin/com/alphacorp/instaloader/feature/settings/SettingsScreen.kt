@@ -134,6 +134,7 @@ fun SettingsScreen(
             value = stringResource(R.string.set_version, context.appVersion()),
             leadingIcon = AppIcon.Shield,
         )
+        DeveloperCredits()
     }
 }
 

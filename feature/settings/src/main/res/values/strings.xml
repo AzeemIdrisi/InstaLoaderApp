@@ -149,5 +149,8 @@
     <string name="set_privacy_text">Everything stays on this phone. The app connects only to Instagram (and Facebook, if you log in that way) and to pypi.org for engine updates.</string>
     <string name="set_licence">License</string>
     <string name="set_licence_text">Free software under GPL-3.0. Downloads are made by Instaloader (MIT), gallery-dl (GPL-2.0) and yt-dlp (Unlicense). Not affiliated with Instagram or Meta.</string>
+    <string name="set_developer_credit">InstaLoaderApp © github.com/AzeemIdrisi</string>
+    <string name="set_developer_description">Instagram media downloader powered by Instaloader, gallery-dl and yt-dlp.</string>
+    <string name="set_view_github">View on GitHub</string>
     <string name="set_credit">Made by Azeem Idrisi.</string>
 </resources>

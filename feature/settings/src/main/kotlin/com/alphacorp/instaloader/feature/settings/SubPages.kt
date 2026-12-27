@@ -521,5 +521,5 @@ internal fun Context.tryOpen(intent: Intent) {
     }
 }
 
-private const val REPOSITORY_URL = "https://github.com/AzeemIdrisi/InstaLoaderApp"
+internal const val REPOSITORY_URL = "https://github.com/AzeemIdrisi/InstaLoaderApp"
 private const val RELEASES_URL = "$REPOSITORY_URL/releases"
