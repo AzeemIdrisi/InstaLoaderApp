@@ -1,0 +1,82 @@
+name: Release
+
+# Pushing a tag such as v3.0.0 builds the signed APK and attaches it to a draft release.
+# Needs these repository secrets: RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches versionName
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $version in app/build.gradle.kts"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.15"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew test pythonUnitTest
+
+      - name: Write the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Add the secrets RELEASE_KEYSTORE_BASE64 and RELEASE_KEYSTORE_PASSWORD"
+            exit 1
+          fi
+          umask 077
+          mkdir -p release
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > release/ci.jks
+          printf 'storeFile=release/ci.jks\nstorePassword=%s\nkeyAlias=instaloader\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > keystore.properties
+
+      - name: Build the release APK
+        run: ./gradlew assembleRelease
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f release/ci.jks keystore.properties
+
+      - name: Verify the signature
+        run: |
+          apk="InstaLoaderApp-$VERSION-release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            --title "$GITHUB_REF_NAME" \
+            "InstaLoaderApp-$VERSION-release.apk" "InstaLoaderApp-$VERSION-release.apk.sha256"

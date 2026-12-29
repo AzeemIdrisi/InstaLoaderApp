@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_tagline">Instagram media downloader</string>
+    <string name="home_account">Instagram account</string>
+    <string name="home_header_profiles">Profiles</string>
+    <string name="home_header_posts">Posts</string>
+    <string name="home_header_reels">Reels</string>
+    <string name="home_header_stories">Stories</string>
+    <string name="home_header_hashtags">Hashtags</string>
+    <string name="home_title">What do you want to download?</string>
+    <string name="home_placeholder">Link, username or #hashtag</string>
+    <string name="home_not_recognised">Enter an Instagram link, @username or #hashtag.</string>
+    <string name="home_change">Change</string>
+    <string name="home_recent">Recent</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_empty">Your downloads will show up here.</string>
+    <string name="home_tip">Tip: you can also share a post from Instagram straight to this app.</string>
+    <string name="home_nothing_to_paste">Nothing to paste. Copy a link in Instagram first.</string>
+    <string name="home_storage_denied">Without storage access, files can\'t be saved. </string>
+    <string name="home_open_settings">Open settings</string>
+    <string name="home_paused">Paused. Tap to see why.</string>
+    <plurals name="home_more_waiting">
+        <item quantity="one">%1$d more waiting</item>
+        <item quantity="other">%1$d more waiting</item>
+    </plurals>
+
+    <string name="home_paste">Paste link</string>
+    <string name="home_paste_copied">Paste copied link</string>
+    <string name="home_download">Download</string>
+    <string name="home_add_to_queue">Add to queue</string>
+    <string name="home_log_in">Log in</string>
+    <string name="home_log_in_again">Log in again</string>
+    <string name="home_change_engine">Change engine</string>
+    <string name="home_allow_access">Allow access</string>
+    <string name="home_view_queue">View queue</string>
+
+    <string name="home_type_profile">Profile</string>
+    <string name="home_type_post">Post</string>
+    <string name="home_type_reel">Reel</string>
+    <string name="home_type_story">Story</string>
+    <string name="home_type_highlight">Highlight</string>
+    <string name="home_type_hashtag">Hashtag</string>
+    <string name="home_type_link">Link</string>
+    <string name="home_type_count">%1$s · %2$s</string>
+    <string name="home_type_private">%1$s · Private</string>
+    <plurals name="home_posts">
+        <item quantity="one">%1$,d post</item>
+        <item quantity="other">%1$,d posts</item>
+    </plurals>
+    <string name="home_no_preview">Preview unavailable. You can still download.</string>
+    <string name="home_downloaded_before">Downloaded %1$s. Only new files will be saved.</string>
+
+    <string name="home_kind_profiles">profiles</string>
+    <string name="home_kind_posts">posts</string>
+    <string name="home_kind_reels">reels</string>
+    <string name="home_kind_stories">stories</string>
+    <string name="home_kind_highlights">highlights</string>
+    <string name="home_kind_hashtags">hashtags</string>
+    <string name="home_kind_links">this link</string>
+
+    <string name="home_unsupported_title">%1$s can\'t download %2$s.</string>
+    <string name="home_unsupported_body">Choose a different engine to download this.</string>
+    <string name="home_expired_title">Your Instagram login has expired.</string>
+    <string name="home_expired_body">Log in again to continue.</string>
+    <string name="home_needs_login_title">%1$s needs a login for this.</string>
+    <string name="home_needs_login_body">Instagram only shows this to logged-in accounts.</string>
+    <string name="home_private_title">This account is private.</string>
+    <string name="home_private_logged_out">Log in with an account that follows it.</string>
+    <string name="home_private_not_following">\@%1$s doesn\'t follow it, so nothing can be downloaded.</string>
+    <string name="home_private_not_following_unknown">Your account doesn\'t follow it, so nothing can be downloaded.</string>
+    <string name="home_storage_title">Storage access is needed.</string>
+    <string name="home_storage_body">Android needs your permission before files can be saved.</string>
+    <string name="home_already_title">Already in the queue.</string>
+    <string name="home_already_body">This download is waiting or running.</string>
+    <string name="home_offline_title">You\'re offline.</string>
+    <string name="home_offline_body">The download will start when you\'re back online.</string>
+    <string name="home_limited_title">Instagram is limiting requests.</string>
+    <string name="home_limited_body">Try again in a few minutes.</string>
+
+    <string name="home_sheet_title">What to download</string>
+    <string name="home_section_posts">Posts</string>
+    <string name="home_section_reels">Reels</string>
+    <string name="home_section_stories">Stories</string>
+    <string name="home_section_highlights">Highlights</string>
+    <string name="home_section_tagged">Tagged posts</string>
+    <string name="home_section_needs_login">Needs login</string>
+    <string name="home_section_unavailable">Not available with %1$s</string>
+    <string name="home_reels_videos_off">Videos are turned off in Settings, so reels will be skipped.</string>
+    <string name="home_how_many">How many</string>
+    <string name="home_newest">Newest %1$d</string>
+    <string name="home_custom">Custom</string>
+    <string name="home_everything">Everything</string>
+    <string name="home_limit_note">Counts posts, reels and tagged posts separately.</string>
+    <string name="home_limit_note_hashtag">Starts with the newest posts.</string>
+    <string name="home_everything_note">Large profiles can take hours and may trigger Instagram\'s limits.</string>
+    <string name="home_custom_title">Newest how many?</string>
+    <string name="home_custom_error">Enter a number from 1 to %1$d.</string>
+    <string name="home_since">Posted since</string>
+    <string name="home_since_date">since %1$s</string>
+    <string name="home_any_date">Any date</string>
+    <string name="home_clear_date">Any date</string>
+    <string name="home_done">Done</string>
+    <string name="home_ok">OK</string>
+    <string name="home_cancel">Cancel</string>
+</resources>

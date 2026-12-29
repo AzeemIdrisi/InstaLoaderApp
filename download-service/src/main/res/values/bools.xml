@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The user-initiated data transfer job exists from Android 14. -->
+    <bool name="dl_job_service_enabled">false</bool>
+</resources>

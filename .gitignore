@@ -15,5 +15,12 @@
 local.properties
 *.apk
 keystore.properties
-release/*.jks
-release/*.keystore
+*.jks
+*.keystore
+
+__pycache__/
+*.pyc
+app/release/
+.kotlin/
+.taste-skill/
+build/

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login_title">Instagram account</string>
+    <string name="login_headline">Log in to Instagram</string>
+    <string name="login_why">Instagram shows only some posts to logged-out visitors. Profiles, stories, highlights and most reels need a login.</string>
+    <string name="login_privacy">You log in on Instagram\'s own page. The app never sees your password, and your login stays on this phone.</string>
+    <string name="login_risk">Instagram can restrict or ban accounts used for downloading. Use a spare account.</string>
+    <string name="login_button">Log in on instagram.com</string>
+    <string name="login_use_file">Use a cookies.txt file instead</string>
+    <string name="login_checking_file">Checking the file…</string>
+    <string name="login_username">\@%1$s</string>
+    <string name="login_unnamed">Your account</string>
+    <string name="login_logged_in">Logged in</string>
+    <string name="login_checking">Checking login…</string>
+    <string name="login_check_failed">Logged in. Instagram couldn\'t be reached to check it.</string>
+    <string name="login_expired">Login expired</string>
+    <string name="login_again">Log in again</string>
+    <string name="login_switch">Switch account</string>
+    <string name="login_out">Log out</string>
+    <string name="login_out_title">Log out?</string>
+    <string name="login_out_body">Your saved login is deleted from this phone. It does not log you out of Instagram elsewhere. Downloaded files are kept.</string>
+    <string name="login_rejected">Instagram did not accept this login. Try again.</string>
+    <string name="login_save_failed">The login couldn\'t be saved on this phone. Try again.</string>
+    <string name="login_choose_file">Choose another file</string>
+    <string name="login_file_unreadable_title">Can\'t read this file</string>
+    <string name="login_file_unreadable_body">Choose a cookies.txt file exported from a browser.</string>
+    <string name="login_file_empty_title">This file can\'t be used</string>
+    <string name="login_file_empty_body">It has no working Instagram login in it. Export cookies for instagram.com while logged in, then try again.</string>
+    <string name="login_file_expired_title">This login has expired</string>
+    <string name="login_file_expired_body">Log in to Instagram in your browser, export the file again, then choose it here.</string>
+    <string name="login_web_title">Log in</string>
+    <string name="login_web_close">Cancel login</string>
+    <string name="login_finishing">Finishing login…</string>
+    <string name="login_web_failed">Can\'t reach Instagram</string>
+    <string name="login_web_failed_body">Check your connection.</string>
+    <string name="login_web_retry">Try again</string>
+    <string name="login_web_blocked">This page isn\'t Instagram, so it was blocked.</string>
+    <string name="login_web_blocked_body">Only Instagram\'s and Facebook\'s login pages open here.</string>
+    <string name="login_web_back">Back to login</string>
+    <string name="login_web_missing">Web pages can\'t be shown on this phone</string>
+    <string name="login_web_missing_body">Android System WebView is missing or turned off. You can use a cookies.txt file instead.</string>
+</resources>
