@@ -25,9 +25,12 @@ Download profiles, posts, reels, stories, highlights and hashtags with a choice 
 
 <div align="center">
 
-<img height="600px" src="screenshots/1.png" />
-<img height="600px" src="screenshots/2.png" />
-<img height="600px" src="screenshots/3.png" />
+<img width="24%" src="screenshots/1.png" alt="Home with a pasted post link and its preview" />
+<img width="24%" src="screenshots/2.png" alt="Downloads history with a finished download" />
+<img width="24%" src="screenshots/3.png" alt="Choosing the download engine" />
+<img width="24%" src="screenshots/4.png" alt="Settings" />
+
+Colors follow your wallpaper on Android 12 and newer. Light and dark themes are included.
 
 </div>
 
@@ -44,9 +47,9 @@ Download profiles, posts, reels, stories, highlights and hashtags with a choice 
 
 | Engine | Good for | Login |
 | --- | --- | --- |
-| Instaloader (default) | Everything | Needed for most content |
+| Instaloader (default) | Everything | Needed for most content; some public posts work without |
 | gallery-dl | Everything | Always needed |
-| yt-dlp | Videos from posts, reels and stories | Needed for most content |
+| yt-dlp | Videos from single posts, reels and stories; no photos or profiles | Always for stories, often for the rest |
 
 ---
 
@@ -54,17 +57,19 @@ Download profiles, posts, reels, stories, highlights and hashtags with a choice 
 
 [<img src="https://github.com/machiav3lli/oandbackupx/blob/034b226cea5c1b30eb4f6a6f313e4dadcbb0ece4/badge_github.png" alt="Get it on GitHub" height="80">](https://github.com/AzeemIdrisi/InstaLoaderApp/releases/latest)
 
-Install the APK. **Notifications** (Android 13+) are asked for after the first download. **All files access** is only needed if you pick your own folder.
+Requires Android 7.0 or newer. Install the APK. **Notifications** (Android 13+) are asked for after the first download. **All files access** is only needed if you pick your own folder.
 
 ---
 
 ## Usage
 
-| Input           | Example                     | Output folder                             |
-| --------------- | --------------------------- | ----------------------------------------- |
-| Username        | `instagram`                 | `Downloads/InstaLoaderApp/<username>/`    |
-| Post / reel URL | `https://instagram.com/p/…` | `Downloads/InstaLoaderApp/posts/`         |
-| Hashtag         | `#travel`                   | `Downloads/InstaLoaderApp/hashtag_<tag>/` |
+| Input | Example | Output folder |
+| --- | --- | --- |
+| Username | `instagram` | `Downloads/InstaLoaderApp/instagram/` |
+| Post, reel, story or highlight link | `https://www.instagram.com/p/…` | `Downloads/InstaLoaderApp/<account>/` |
+| Hashtag | `#travel` | `Downloads/InstaLoaderApp/#travel/` |
+
+You can also save everything in one folder, without a folder per account.
 
 1. Paste a link, or type a username or #hashtag, then tap **Download**.
 2. Or tap Share on a post in Instagram and choose InstaLoaderApp.
@@ -97,7 +102,7 @@ Requires JDK 17, the Android SDK and Python 3.15 for Chaquopy. If `python3.15` i
 
 ## Disclaimer
 
-Use responsibly. Download only content you may access. The developer is not responsible for misuse. Credentials never leave your device.
+Use responsibly. Download only content you may access. The developer is not responsible for misuse. Your Instagram login is stored encrypted on your phone and used only to connect to Instagram.
 
 Licensed under [GPL-3.0](LICENSE). Contributions welcome via pull request.
 
