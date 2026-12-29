@@ -25,12 +25,12 @@ Download profiles, posts, reels, stories, highlights and hashtags with a choice 
 
 <div align="center">
 
-<img width="24%" src="screenshots/1.png" alt="Home with a pasted post link and its preview" />
-<img width="24%" src="screenshots/2.png" alt="Downloads history with a finished download" />
+<img width="24%" src="screenshots/1.png" alt="Home with a shared post link and its preview" />
+<img width="24%" src="screenshots/2.png" alt="Home in the dark theme" />
 <img width="24%" src="screenshots/3.png" alt="Choosing the download engine" />
-<img width="24%" src="screenshots/4.png" alt="Settings" />
+<img width="24%" src="screenshots/4.png" alt="Choosing the theme and colors" />
 
-Colors follow your wallpaper on Android 12 and newer. Light and dark themes are included.
+Light and dark themes are included. On Android 12 and newer the app can also take its colors from your wallpaper (Settings → Appearance).
 
 </div>
 

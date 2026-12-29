@@ -11,7 +11,8 @@ data class AppSettings(
     /** Absolute path of a user-picked folder on primary storage; null means the default folder. */
     val customFolder: String? = null,
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    /** Wallpaper colours instead of the app's own blue. */
+    val dynamicColor: Boolean = false,
 )
 
 /** State of the user's Instagram login. */

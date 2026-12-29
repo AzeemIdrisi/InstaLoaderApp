@@ -2,7 +2,6 @@ package com.alphacorp.instaloader.core.designsystem.component
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,10 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,33 +80,10 @@ fun AppTopBar(
     )
 }
 
-/** Top bar of the first screen: the app's mark and name. */
-@Composable
-fun BrandTopBar(modifier: Modifier = Modifier) {
-    TopAppBar(
-        title = {
-            Row(
-                modifier = Modifier.semantics(mergeDescendants = true) { heading() },
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                    Icon(
-                        painter = painterResource(R.drawable.ds_logo),
-                        contentDescription = null,
-                        modifier = Modifier.padding(Spacing.xs).size(Sizes.icon),
-                    )
-                }
-                Text(text = stringResource(R.string.ds_brand), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        },
-        modifier = modifier,
-    )
-}
-
 /**
  * Content column centred at 600dp. Pass the scaffold's padding as [contentPadding]. Leave
- * [scrollState] null when the content scrolls itself, such as a lazy list.
+ * [scrollState] null when the content scrolls itself, such as a lazy list. A [header] spans the
+ * whole window above the column and scrolls with it.
  */
 @Composable
 fun ScreenColumn(
@@ -119,9 +91,10 @@ fun ScreenColumn(
     contentPadding: PaddingValues = PaddingValues(),
     scrollState: ScrollState? = null,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    header: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             // On the outer box, so the empty sides of a wide window scroll too.
@@ -130,8 +103,9 @@ fun ScreenColumn(
             // What the scaffold already covers, such as a pinned button above the keyboard, is not added again.
             .consumeWindowInsets(contentPadding)
             .imePadding(),
-        contentAlignment = Alignment.TopCenter,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        header()
         Column(
             modifier = Modifier
                 .widthIn(max = Sizes.contentMaxWidth)

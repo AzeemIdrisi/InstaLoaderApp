@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_title">Download from Instagram</string>
+    <string name="home_tagline">Instagram media downloader</string>
+    <string name="home_account">Instagram account</string>
+    <string name="home_header_profiles">Profiles</string>
+    <string name="home_header_posts">Posts</string>
+    <string name="home_header_reels">Reels</string>
+    <string name="home_header_stories">Stories</string>
+    <string name="home_header_hashtags">Hashtags</string>
+    <string name="home_title">What do you want to download?</string>
     <string name="home_placeholder">Link, username or #hashtag</string>
     <string name="home_not_recognised">Enter an Instagram link, @username or #hashtag.</string>
     <string name="home_change">Change</string>

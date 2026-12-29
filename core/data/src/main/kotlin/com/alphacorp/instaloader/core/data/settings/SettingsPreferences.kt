@@ -17,7 +17,8 @@ import com.alphacorp.instaloader.core.model.ThemeMode
 internal object SettingsKeys {
     val ENGINE = stringPreferencesKey("engine")
     val THEME = stringPreferencesKey("theme")
-    val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+    // Not "dynamic_color": test builds stored that as on without anybody choosing it.
+    val DYNAMIC_COLOR = booleanPreferencesKey("wallpaper_colors")
     val CUSTOM_FOLDER = stringPreferencesKey("custom_folder")
 
     val PHOTOS = booleanPreferencesKey("photos")

@@ -11,6 +11,10 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -22,13 +26,13 @@ import androidx.core.content.ContextCompat
 import com.alphacorp.instaloader.core.model.ThemeMode
 
 /**
- * The app theme. Wallpaper colours are used on Android 12 and later when [dynamicColor] is on;
- * otherwise the blue fallback schemes, in the contrast level the system asks for.
+ * The app theme: the app's own blue, in the contrast level the system asks for, or wallpaper
+ * colours on Android 12 and later when [dynamicColor] is on.
  */
 @Composable
 fun AppTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -36,15 +40,12 @@ fun AppTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val context = LocalContext.current
-    val colorScheme = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        // Dynamic schemes already follow the system contrast setting.
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        fallbackColorScheme(dark, rememberSystemContrast())
-    }
+    val colorScheme = appColorScheme(dark, dynamicColor)
 
-    CompositionLocalProvider(LocalReducedMotion provides rememberReducedMotion()) {
+    CompositionLocalProvider(
+        LocalReducedMotion provides rememberReducedMotion(),
+        LocalBrandColors provides brandColors(colorScheme, dark),
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
@@ -55,7 +56,42 @@ fun AppTheme(
     }
 }
 
-internal fun fallbackColorScheme(dark: Boolean, contrast: Float): ColorScheme = when {
+/** Fills of the two places that carry the brand: the Home header and the main button. */
+@Immutable
+data class BrandColors(val header: Color, val onHeader: Color, val button: Color, val onButton: Color)
+
+val LocalBrandColors = staticCompositionLocalOf {
+    BrandColors(header = BrandBlue, onHeader = Color.White, button = BrandBlue, onButton = Color.White)
+}
+
+internal fun brandColors(scheme: ColorScheme, dark: Boolean): BrandColors = when {
+    scheme === LightStandardColorScheme || scheme === DarkStandardColorScheme ->
+        BrandColors(header = BrandBlue, onHeader = Color.White, button = BrandBlue, onButton = Color.White)
+    // A dark theme's primary is pale: right for a button, glaring as a large header.
+    dark -> BrandColors(scheme.primaryContainer, scheme.onPrimaryContainer, scheme.primary, scheme.onPrimary)
+    else -> BrandColors(scheme.primary, scheme.onPrimary, scheme.primary, scheme.onPrimary)
+}
+
+@Composable
+private fun appColorScheme(dark: Boolean, dynamicColor: Boolean): ColorScheme {
+    val context = LocalContext.current
+    return if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // Dynamic schemes already follow the system contrast setting.
+        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        blueColorScheme(dark, rememberSystemContrast())
+    }
+}
+
+/** The colours a choice in Settings leads to: header, then the two container tones. */
+@Composable
+fun themeSwatch(dynamicColor: Boolean): List<Color> {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val scheme = appColorScheme(dark, dynamicColor)
+    return listOf(brandColors(scheme, dark).header, scheme.secondaryContainer, scheme.tertiary)
+}
+
+internal fun blueColorScheme(dark: Boolean, contrast: Float): ColorScheme = when {
     contrast >= HIGH_CONTRAST -> if (dark) DarkHighColorScheme else LightHighColorScheme
     contrast >= MEDIUM_CONTRAST -> if (dark) DarkMediumColorScheme else LightMediumColorScheme
     else -> if (dark) DarkStandardColorScheme else LightStandardColorScheme

@@ -8,8 +8,14 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -22,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalUriHandler
@@ -42,7 +49,10 @@ import com.alphacorp.instaloader.core.designsystem.component.TextAction
 import com.alphacorp.instaloader.core.designsystem.component.ValueDialog
 import com.alphacorp.instaloader.core.designsystem.component.screenMargin
 import com.alphacorp.instaloader.core.designsystem.icon.AppIcon
+import com.alphacorp.instaloader.core.designsystem.theme.Sizes
 import com.alphacorp.instaloader.core.designsystem.theme.Spacing
+import com.alphacorp.instaloader.core.designsystem.theme.themeSwatch
+import com.alphacorp.instaloader.core.model.AppSettings
 import com.alphacorp.instaloader.core.model.DownloadOptions
 import com.alphacorp.instaloader.core.model.ThemeMode
 import com.alphacorp.instaloader.core.storage.StorageAccess
@@ -272,15 +282,31 @@ fun AppearanceScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltView
             )
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            SwitchRow(
-                title = stringResource(R.string.set_dynamic_color),
-                checked = state.settings.dynamicColor,
-                onCheckedChange = { on -> viewModel.update { it.copy(dynamicColor = on) } },
-                modifier = Modifier.padding(top = Spacing.md),
-                supporting = stringResource(R.string.set_dynamic_color_note),
+            SectionHeader(stringResource(R.string.set_colors), Modifier.padding(top = Spacing.md))
+            ColorChoice(R.string.set_colors_app, R.string.set_colors_app_note, dynamic = false, state.settings, viewModel)
+            ColorChoice(
+                R.string.set_colors_wallpaper, R.string.set_colors_wallpaper_note, dynamic = true, state.settings, viewModel,
             )
         }
     }
+}
+
+/** One source of colours, with the colours it gives right now. */
+@Composable
+private fun ColorChoice(title: Int, note: Int, dynamic: Boolean, settings: AppSettings, viewModel: SettingsViewModel) {
+    RadioRow(
+        title = stringResource(title),
+        selected = settings.dynamicColor == dynamic,
+        onClick = { viewModel.update { it.copy(dynamicColor = dynamic) } },
+        supporting = stringResource(note),
+        below = {
+            Row(Modifier.padding(top = Spacing.xs), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                themeSwatch(dynamic).forEach { color ->
+                    Box(Modifier.size(Sizes.icon).clip(CircleShape).background(color))
+                }
+            }
+        },
+    )
 }
 
 private enum class Editing { FOLDER, FILE, RETRIES, TIMEOUT, USER_AGENT, POST_FILTER, STORY_FILTER, RESET }

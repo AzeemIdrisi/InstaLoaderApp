@@ -12,16 +12,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -40,19 +32,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alphacorp.instaloader.core.designsystem.component.BrandTopBar
+import com.alphacorp.instaloader.core.designsystem.component.AppIconButton
+import com.alphacorp.instaloader.core.designsystem.component.BrandHeader
+import com.alphacorp.instaloader.core.designsystem.component.BrandStatusBar
 import com.alphacorp.instaloader.core.designsystem.component.ChoicesRow
+import com.alphacorp.instaloader.core.designsystem.component.HeaderCard
 import com.alphacorp.instaloader.core.designsystem.component.JobRow
 import com.alphacorp.instaloader.core.designsystem.component.JobStep
 import com.alphacorp.instaloader.core.designsystem.component.LinkField
@@ -71,7 +67,6 @@ import com.alphacorp.instaloader.core.designsystem.icon.AppIcon
 import com.alphacorp.instaloader.core.designsystem.text.jobName
 import com.alphacorp.instaloader.core.designsystem.text.jobStatusLine
 import com.alphacorp.instaloader.core.designsystem.text.targetName
-import com.alphacorp.instaloader.core.designsystem.theme.Sizes
 import com.alphacorp.instaloader.core.designsystem.theme.Spacing
 import com.alphacorp.instaloader.core.model.DownloadTarget
 import com.alphacorp.instaloader.core.model.JobStatus
@@ -191,87 +186,90 @@ fun HomeScreen(
         }
     }
 
-    // At very large text a pinned button would cover most of a small screen, so it scrolls instead.
-    val pinButton = LocalDensity.current.fontScale < LARGE_FONT_SCALE
-    val button: @Composable (Modifier) -> Unit = { modifier ->
-        PrimaryButton(
-            label = primaryLabel(state.decision.action, clipboard.hasLink),
-            onClick = onPrimary,
-            modifier = modifier,
-            icon = primaryIcon(state.decision.action),
-            enabled = state.decision.enabled,
-        )
-    }
-
     Scaffold(
-        topBar = { BrandTopBar() },
+        topBar = { BrandStatusBar() },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            if (pinButton) {
-                button(
-                    Modifier
-                        .fillMaxWidth()
-                        .wrapContentWidth()
-                        .widthIn(max = Sizes.contentMaxWidth)
-                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                        .padding(horizontal = screenMargin(), vertical = Spacing.md),
-                )
-            }
-        },
     ) { padding ->
-        ScreenColumn(contentPadding = padding, scrollState = rememberScrollState()) {
-            Text(
-                text = stringResource(R.string.home_title),
-                modifier = Modifier
-                    .padding(horizontal = screenMargin())
-                    .padding(top = Spacing.xs, bottom = Spacing.sm),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            LinkField(
-                value = viewModel.input,
-                onValueChange = viewModel::onInputChange,
-                onGo = { if (state.decision.enabled) onPrimary() },
-                onClear = viewModel::clearInput,
-                placeholder = stringResource(R.string.home_placeholder),
-                modifier = Modifier.padding(horizontal = screenMargin()),
-                error = if (state.showInputError) stringResource(R.string.home_not_recognised) else null,
-            )
-            state.target?.let { target ->
-                Spacer(Modifier.height(Spacing.xs))
-                TargetRow(
-                    leading = if (target is DownloadTarget.Profile) {
-                        TargetLeading.Avatar(state.preview?.avatarUrl)
-                    } else {
-                        TargetLeading.TypeIcon(target.type.icon())
+        ScreenColumn(
+            contentPadding = padding,
+            scrollState = rememberScrollState(),
+            header = {
+                BrandHeader(
+                    tagline = stringResource(R.string.home_tagline),
+                    kinds = HEADER_KINDS
+                        .filter { (type, _) -> state.capabilities?.supports(type) != false }
+                        .map { (_, name) -> stringResource(name) },
+                    action = {
+                        AppIconButton(
+                            icon = AppIcon.Person,
+                            contentDescription = stringResource(
+                                if (state.loggedIn) R.string.home_account else R.string.home_log_in,
+                            ),
+                            onClick = navigation.openLogin,
+                        )
                     },
-                    headline = targetName(target, state.preview?.owner, state.preview?.title),
-                    supporting = targetSupporting(target, state),
-                    loading = state.lookup == Lookup.LOADING,
                 )
-                if (target is DownloadTarget.Profile || target is DownloadTarget.Hashtag) {
-                    ChoicesRow(
-                        summary = choicesSummary(state.choices, hashtag = target is DownloadTarget.Hashtag),
-                        actionLabel = stringResource(R.string.home_change),
-                        onClick = {
-                            focus.clearFocus()
-                            showChoices = true
+            },
+        ) {
+            HeaderCard {
+                Text(
+                    text = stringResource(R.string.home_title),
+                    modifier = Modifier
+                        .padding(horizontal = Spacing.md)
+                        .padding(top = Spacing.lg, bottom = Spacing.sm)
+                        .semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                LinkField(
+                    value = viewModel.input,
+                    onValueChange = viewModel::onInputChange,
+                    onGo = { if (state.decision.enabled) onPrimary() },
+                    onClear = viewModel::clearInput,
+                    placeholder = stringResource(R.string.home_placeholder),
+                    modifier = Modifier.padding(horizontal = Spacing.md),
+                    error = if (state.showInputError) stringResource(R.string.home_not_recognised) else null,
+                )
+                state.target?.let { target ->
+                    Spacer(Modifier.height(Spacing.xs))
+                    TargetRow(
+                        leading = if (target is DownloadTarget.Profile) {
+                            TargetLeading.Avatar(state.preview?.avatarUrl)
+                        } else {
+                            TargetLeading.TypeIcon(target.type.icon())
                         },
+                        headline = targetName(target, state.preview?.owner, state.preview?.title),
+                        supporting = targetSupporting(target, state),
+                        loading = state.lookup == Lookup.LOADING,
+                    )
+                    if (target is DownloadTarget.Profile || target is DownloadTarget.Hashtag) {
+                        ChoicesRow(
+                            summary = choicesSummary(state.choices, hashtag = target is DownloadTarget.Hashtag),
+                            actionLabel = stringResource(R.string.home_change),
+                            onClick = {
+                                focus.clearFocus()
+                                showChoices = true
+                            },
+                        )
+                    }
+                }
+                state.decision.message?.let { message ->
+                    HomeMessageBlock(
+                        message = message,
+                        state = state,
+                        modifier = Modifier
+                            .padding(horizontal = Spacing.md)
+                            .padding(top = Spacing.xs),
                     )
                 }
+                Spacer(Modifier.height(if (state.target != null && state.decision.message == null) Spacing.xs else Spacing.lg))
             }
-            state.decision.message?.let { message ->
-                HomeMessageBlock(
-                    message = message,
-                    state = state,
-                    modifier = Modifier
-                        .padding(horizontal = screenMargin())
-                        .padding(top = Spacing.xs),
-                )
-            }
-            if (!pinButton) {
-                button(Modifier.padding(horizontal = screenMargin(), vertical = Spacing.md))
-            }
+            PrimaryButton(
+                label = primaryLabel(state.decision.action, clipboard.hasLink),
+                onClick = onPrimary,
+                modifier = Modifier.padding(horizontal = screenMargin(), vertical = Spacing.md),
+                icon = primaryIcon(state.decision.action),
+                enabled = state.decision.enabled,
+            )
 
             val current = state.current
             AnimatedVisibility(visible = current != null) {
@@ -342,7 +340,7 @@ private fun FirstRunHint() {
     Column(
         Modifier
             .padding(horizontal = screenMargin())
-            .padding(top = Spacing.xxl),
+            .padding(top = Spacing.sm),
     ) {
         Text(
             text = stringResource(R.string.home_empty),
@@ -500,4 +498,11 @@ private fun shouldAskForNotifications(context: Context): Boolean {
 }
 
 private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
-private const val LARGE_FONT_SCALE = 1.8f
+/** What the header says the app can download. Highlights are left out so the rest fits on one line. */
+private val HEADER_KINDS = listOf(
+    TargetType.PROFILE to R.string.home_header_profiles,
+    TargetType.POST to R.string.home_header_posts,
+    TargetType.REEL to R.string.home_header_reels,
+    TargetType.STORY to R.string.home_header_stories,
+    TargetType.HASHTAG to R.string.home_header_hashtags,
+)

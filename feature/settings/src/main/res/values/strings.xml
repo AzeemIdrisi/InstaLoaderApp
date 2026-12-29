@@ -23,8 +23,11 @@
     <string name="set_theme_system">System default</string>
     <string name="set_theme_light">Light</string>
     <string name="set_theme_dark">Dark</string>
-    <string name="set_dynamic_color">Use wallpaper colors</string>
-    <string name="set_dynamic_color_note">Match the colors of your wallpaper.</string>
+    <string name="set_colors">Colors</string>
+    <string name="set_colors_app">InstaLoader blue</string>
+    <string name="set_colors_app_note">The same colors on every phone.</string>
+    <string name="set_colors_wallpaper">Wallpaper colors</string>
+    <string name="set_colors_wallpaper_note">Change with your wallpaper.</string>
     <string name="set_advanced">Advanced</string>
     <string name="set_advanced_value">File names, filters, network</string>
     <string name="set_about">About</string>

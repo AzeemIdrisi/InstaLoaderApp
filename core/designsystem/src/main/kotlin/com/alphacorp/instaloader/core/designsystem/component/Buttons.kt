@@ -40,6 +40,7 @@ import com.alphacorp.instaloader.core.designsystem.R
 import com.alphacorp.instaloader.core.designsystem.icon.AppIcon
 import com.alphacorp.instaloader.core.designsystem.icon.imageVector
 import com.alphacorp.instaloader.core.designsystem.theme.AppMotion
+import com.alphacorp.instaloader.core.designsystem.theme.LocalBrandColors
 import com.alphacorp.instaloader.core.designsystem.theme.Sizes
 import com.alphacorp.instaloader.core.designsystem.theme.Spacing
 
@@ -68,6 +69,10 @@ fun PrimaryButton(
             .heightIn(min = Sizes.primaryButton)
             .semantics { if (loading) stateDescription = loadingText },
         enabled = enabled && !loading,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = LocalBrandColors.current.button,
+            contentColor = LocalBrandColors.current.onButton,
+        ),
     ) {
         AnimatedContent(
             targetState = ButtonFace(label, icon, loading),
