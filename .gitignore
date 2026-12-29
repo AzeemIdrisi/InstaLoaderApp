@@ -15,8 +15,8 @@
 local.properties
 *.apk
 keystore.properties
-release/*.jks
-release/*.keystore
+*.jks
+*.keystore
 
 __pycache__/
 *.pyc

@@ -59,6 +59,9 @@ Colors follow your wallpaper on Android 12 and newer. Light and dark themes are 
 
 Requires Android 7.0 or newer. Install the APK. **Notifications** (Android 13+) are asked for after the first download. **All files access** is only needed if you pick your own folder.
 
+> [!IMPORTANT]
+> Version 3 is signed with a new key, so it cannot install over version 2. Uninstall version 2 first. Its settings and login are removed, but the files you downloaded stay on your phone.
+
 ---
 
 ## Usage
@@ -97,6 +100,12 @@ Requires JDK 17, the Android SDK and Python 3.15 for Chaquopy. If `python3.15` i
 ```
 ./gradlew test pythonUnitTest lintDebug
 ```
+
+### Releasing
+
+Set `versionName` and raise `versionCode` in `app/build.gradle.kts`, then push a matching tag, such as `v3.0.0`. The Release workflow builds the signed APK and attaches it to a draft release, ready to review and publish.
+
+It needs two repository secrets: `RELEASE_KEYSTORE_BASE64` (the keystore file, base64 encoded, with the key alias `instaloader`) and `RELEASE_KEYSTORE_PASSWORD` (used for both the keystore and the key).
 
 ---
 
